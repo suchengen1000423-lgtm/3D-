@@ -1,20 +1,18 @@
 "use strict";
 
-const canvas = document.getElementById("gameCanvas");
-const ctx = canvas.getContext("2d");
-
 const hpEl = document.getElementById("hp");
 const waveEl = document.getElementById("wave");
 const scoreEl = document.getElementById("score");
-const weaponEl = document.getElementById("weapon");
+const enemiesLeftEl = document.getElementById("enemiesLeft");
 const startOverlay = document.getElementById("startOverlay");
 const gameOverOverlay = document.getElementById("gameOverOverlay");
 const finalStatsEl = document.getElementById("finalStats");
 const startBtn = document.getElementById("startBtn");
 const restartBtn = document.getElementById("restartBtn");
 
+// Web Audio 合成音效
 let audioCtx = null;
-function playSound(freq, type = "square", duration = 0.08, volume = 0.06) {
+function playSound(freq, type = "square", duration = 0.08, volume = 0.05) {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const osc = audioCtx.createOscillator();
@@ -30,409 +28,381 @@ function playSound(freq, type = "square", duration = 0.08, volume = 0.06) {
   } catch (_) {}
 }
 
-const obstacles = [
-  { x: 210, y: 140, w: 90, h: 40 },
-  { x: 500, y: 140, w: 90, h: 40 },
-  { x: 210, y: 360, w: 90, h: 40 },
-  { x: 500, y: 360, w: 90, h: 40 },
-  { x: 370, y: 245, w: 60, h: 50 }
+// Three.js 場景設定
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050811);
+scene.fog = new THREE.FogExp2(0x050811, 0.018);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+// 燈光
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.1);
+dirLight.position.set(15, 30, 10);
+scene.add(dirLight);
+
+// 地板與格線
+const ARENA_SIZE = 44;
+const floorGeo = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE);
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x0c1528, roughness: 0.85, metalness: 0.2 });
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(ARENA_SIZE, 22, 0x29b6f6, 0x162844);
+grid.position.y = 0.02;
+scene.add(grid);
+
+// 四周圍牆
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x10203b, emissive: 0x07243d, roughness: 0.6 });
+function addWall(w, h, d, x, y, z) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+}
+const half = ARENA_SIZE / 2;
+addWall(ARENA_SIZE, 4, 1, 0, 2, -half);
+addWall(ARENA_SIZE, 4, 1, 0, 2, half);
+addWall(1, 4, ARENA_SIZE, -half, 2, 0);
+addWall(1, 4, ARENA_SIZE, half, 2, 0);
+
+// 場內 3D 掩體
+const obstacles = [];
+const coverMat = new THREE.MeshStandardMaterial({ color: 0x1b3358, emissive: 0x0a2540, roughness: 0.5 });
+const coverLayout = [
+  { x: -8, z: -8, w: 4, h: 2.6, d: 1.4 },
+  { x: 8, z: -8, w: 4, h: 2.6, d: 1.4 },
+  { x: -8, z: 8, w: 4, h: 2.6, d: 1.4 },
+  { x: 8, z: 8, w: 4, h: 2.6, d: 1.4 },
+  { x: 0, z: 0, w: 3, h: 3.2, d: 3 }
 ];
+for (const c of coverLayout) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.h, c.d), coverMat);
+  mesh.position.set(c.x, c.h / 2, c.z);
+  scene.add(mesh);
+  obstacles.push({
+    minX: c.x - c.w / 2,
+    maxX: c.x + c.w / 2,
+    minZ: c.z - c.d / 2,
+    maxZ: c.z + c.d / 2
+  });
+}
 
-const keys = {};
-const mouse = { x: canvas.width / 2, y: canvas.height / 2, down: false };
-
+// 遊戲狀態
 let gameRunning = false;
+let pointerLocked = false;
 let score = 0;
 let wave = 1;
+let hp = 100;
+let invulnTimer = 0;
+
+let yaw = 0;
+let pitch = 0;
+let velY = 0;
+let onGround = true;
+const PLAYER_HEIGHT = 1.7;
+
+const keys = {};
+const bullets = [];
+const enemies = [];
 let enemiesToSpawn = 0;
 let spawnTimer = 0;
 let lastShot = 0;
+let mouseDown = false;
 
-const player = {
-  x: canvas.width / 2,
-  y: canvas.height / 2 + 120,
-  r: 16,
-  speed: 240,
-  hp: 100,
-  maxHp: 100,
-  spreadTimer: 0,
-  invulnTimer: 0
-};
+const laserGeo = new THREE.SphereGeometry(0.16, 8, 8);
+const playerLaserMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+const enemyLaserMat = new THREE.MeshBasicMaterial({ color: 0xff5252 });
 
-let bullets = [];
-let enemies = [];
-let pickups = [];
-let particles = [];
+const enemyGeo = new THREE.OctahedronGeometry(0.85, 1);
 
-function circleRectCollide(cx, cy, cr, rx, ry, rw, rh) {
-  const closestX = Math.max(rx, Math.min(cx, rx + rw));
-  const closestY = Math.max(ry, Math.min(cy, ry + rh));
-  const dx = cx - closestX;
-  const dy = cy - closestY;
-  return dx * dx + dy * dy < cr * cr;
-}
-
-function resolveObstacleCollision(entity) {
-  entity.x = Math.max(entity.r + 6, Math.min(canvas.width - entity.r - 6, entity.x));
-  entity.y = Math.max(entity.r + 6, Math.min(canvas.height - entity.r - 6, entity.y));
-  for (const ob of obstacles) {
-    if (circleRectCollide(entity.x, entity.y, entity.r, ob.x, ob.y, ob.w, ob.h)) {
-      const cx = ob.x + ob.w / 2;
-      const cy = ob.y + ob.h / 2;
-      const dx = entity.x - cx;
-      const dy = entity.y - cy;
-      const overlapX = ob.w / 2 + entity.r - Math.abs(dx);
-      const overlapY = ob.h / 2 + entity.r - Math.abs(dy);
-      if (overlapX < overlapY) {
-        entity.x += dx >= 0 ? overlapX : -overlapX;
-      } else {
-        entity.y += dy >= 0 ? overlapY : -overlapY;
-      }
-    }
-  }
-}
-
-function spawnParticles(x, y, color, count = 10) {
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 40 + Math.random() * 150;
-    particles.push({
-      x,
-      y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: 0.25 + Math.random() * 0.25,
-      color
-    });
-  }
+function updateHud() {
+  hpEl.textContent = Math.max(0, Math.ceil(hp));
+  waveEl.textContent = wave;
+  scoreEl.textContent = score;
+  enemiesLeftEl.textContent = enemies.length + enemiesToSpawn;
 }
 
 function startWave(w) {
   wave = w;
   enemiesToSpawn = 4 + w * 2;
-  spawnTimer = 0.4;
+  spawnTimer = 0.5;
   updateHud();
 }
 
 function spawnEnemy() {
   const edge = Math.floor(Math.random() * 4);
-  let x = 30, y = 30;
-  if (edge === 0) { x = Math.random() * canvas.width; y = 24; }
-  else if (edge === 1) { x = Math.random() * canvas.width; y = canvas.height - 24; }
-  else if (edge === 2) { x = 24; y = Math.random() * canvas.height; }
-  else { x = canvas.width - 24; y = Math.random() * canvas.height; }
+  let x = 0, z = 0;
+  const dist = half - 2.5;
+  if (edge === 0) { x = (Math.random() - 0.5) * (ARENA_SIZE - 6); z = -dist; }
+  else if (edge === 1) { x = (Math.random() - 0.5) * (ARENA_SIZE - 6); z = dist; }
+  else if (edge === 2) { x = -dist; z = (Math.random() - 0.5) * (ARENA_SIZE - 6); }
+  else { x = dist; z = (Math.random() - 0.5) * (ARENA_SIZE - 6); }
 
   const isFast = Math.random() < Math.min(0.45, wave * 0.08);
+  const mat = new THREE.MeshStandardMaterial({
+    color: isFast ? 0xff9800 : 0xef5350,
+    emissive: isFast ? 0x7a3800 : 0x5c1111,
+    roughness: 0.35
+  });
+  const mesh = new THREE.Mesh(enemyGeo, mat);
+  mesh.position.set(x, 1.3, z);
+  scene.add(mesh);
+
   enemies.push({
-    x,
-    y,
-    r: isFast ? 13 : 16,
-    speed: isFast ? 125 + wave * 5 : 75 + wave * 4,
-    hp: isFast ? 20 + wave * 4 : 35 + wave * 8,
-    shootCooldown: 1.1 + Math.random() * 1.1,
+    mesh,
+    hp: isFast ? 25 + wave * 5 : 40 + wave * 10,
+    speed: isFast ? 6.2 + wave * 0.3 : 3.8 + wave * 0.25,
+    shootCooldown: 1.4 + Math.random() * 1.2,
     isFast
   });
 }
 
+function collidesWithObstacles(x, z, r = 0.65) {
+  if (Math.abs(x) > half - 1 - r || Math.abs(z) > half - 1 - r) return true;
+  for (const ob of obstacles) {
+    if (x + r > ob.minX && x - r < ob.maxX && z + r > ob.minZ && z - r < ob.maxZ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function shootPlayer(now) {
-  const fireInterval = 160;
-  if (now - lastShot < fireInterval) return;
+  if (now - lastShot < 150) return;
   lastShot = now;
 
-  const baseAngle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
-  const angles = player.spreadTimer > 0
-    ? [baseAngle - 0.16, baseAngle, baseAngle + 0.16]
-    : [baseAngle];
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+  const mesh = new THREE.Mesh(laserGeo, playerLaserMat);
+  mesh.position.copy(camera.position).addScaledVector(dir, 0.9);
+  scene.add(mesh);
 
-  for (const ang of angles) {
-    bullets.push({
-      x: player.x + Math.cos(ang) * (player.r + 4),
-      y: player.y + Math.sin(ang) * (player.r + 4),
-      vx: Math.cos(ang) * 560,
-      vy: Math.sin(ang) * 560,
-      r: 4,
-      fromPlayer: true,
-      dmg: 18,
-      color: player.spreadTimer > 0 ? "#ffd54f" : "#00e5ff"
-    });
-  }
-  playSound(player.spreadTimer > 0 ? 680 : 540, "sawtooth", 0.06, 0.045);
+  bullets.push({
+    mesh,
+    vel: dir.multiplyScalar(48),
+    fromPlayer: true,
+    life: 2.0
+  });
+  playSound(560, "sawtooth", 0.06, 0.04);
 }
 
 function resetGame() {
+  for (const b of bullets) scene.remove(b.mesh);
+  for (const e of enemies) scene.remove(e.mesh);
+  bullets.length = 0;
+  enemies.length = 0;
+
   score = 0;
-  player.x = canvas.width / 2;
-  player.y = canvas.height / 2 + 120;
-  player.hp = player.maxHp;
-  player.spreadTimer = 0;
-  player.invulnTimer = 0;
-  bullets = [];
-  enemies = [];
-  pickups = [];
-  particles = [];
+  hp = 100;
+  invulnTimer = 0;
+  yaw = 0;
+  pitch = 0;
+  velY = 0;
+  onGround = true;
+
+  camera.position.set(0, PLAYER_HEIGHT, 14);
+  camera.rotation.order = "YXZ";
+  camera.rotation.set(0, 0, 0);
+
   gameRunning = true;
   startOverlay.classList.add("hidden");
   gameOverOverlay.classList.add("hidden");
   startWave(1);
+  renderer.domElement.requestPointerLock();
 }
 
-function updateHud() {
-  hpEl.textContent = Math.max(0, Math.ceil(player.hp));
-  waveEl.textContent = wave;
-  scoreEl.textContent = score;
-  weaponEl.textContent = player.spreadTimer > 0
-    ? `三連雷射 (${player.spreadTimer.toFixed(1)}s)`
-    : "標準雷射";
+function endGame() {
+  gameRunning = false;
+  if (document.pointerLockElement === renderer.domElement) {
+    document.exitPointerLock();
+  }
+  finalStatsEl.textContent = `最終分數：${score}｜最高波數：${wave}`;
+  gameOverOverlay.classList.remove("hidden");
 }
 
 function update(dt, now) {
-  if (!gameRunning) return;
+  if (!gameRunning || !pointerLocked) return;
 
-  if (player.spreadTimer > 0) player.spreadTimer = Math.max(0, player.spreadTimer - dt);
-  if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+  if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
 
-  let moveX = 0, moveY = 0;
-  if (keys["KeyW"] || keys["ArrowUp"]) moveY -= 1;
-  if (keys["KeyS"] || keys["ArrowDown"]) moveY += 1;
-  if (keys["KeyA"] || keys["ArrowLeft"]) moveX -= 1;
-  if (keys["KeyD"] || keys["ArrowRight"]) moveX += 1;
+  // 玩家移動
+  const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const move = new THREE.Vector3();
 
-  if (moveX !== 0 || moveY !== 0) {
-    const len = Math.hypot(moveX, moveY);
-    player.x += (moveX / len) * player.speed * dt;
-    player.y += (moveY / len) * player.speed * dt;
-    resolveObstacleCollision(player);
+  if (keys["KeyW"] || keys["ArrowUp"]) move.add(forward);
+  if (keys["KeyS"] || keys["ArrowDown"]) move.sub(forward);
+  if (keys["KeyD"] || keys["ArrowRight"]) move.add(right);
+  if (keys["KeyA"] || keys["ArrowLeft"]) move.sub(right);
+
+  if (move.lengthSq() > 0) {
+    move.normalize().multiplyScalar(10.5 * dt);
+    const nextX = camera.position.x + move.x;
+    const nextZ = camera.position.z + move.z;
+    if (!collidesWithObstacles(nextX, camera.position.z)) camera.position.x = nextX;
+    if (!collidesWithObstacles(camera.position.x, nextZ)) camera.position.z = nextZ;
   }
 
-  if (mouse.down) shootPlayer(now);
+  // 跳躍與重力
+  if (keys["Space"] && onGround) {
+    velY = 7.5;
+    onGround = false;
+  }
+  velY -= 20 * dt;
+  camera.position.y += velY * dt;
+  if (camera.position.y <= PLAYER_HEIGHT) {
+    camera.position.y = PLAYER_HEIGHT;
+    velY = 0;
+    onGround = true;
+  }
 
+  if (mouseDown) shootPlayer(now);
+
+  // 出怪與波數
   if (enemiesToSpawn > 0) {
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
       spawnEnemy();
       enemiesToSpawn--;
-      spawnTimer = Math.max(0.35, 1.15 - wave * 0.06);
+      spawnTimer = Math.max(0.4, 1.3 - wave * 0.08);
     }
   } else if (enemies.length === 0) {
     startWave(wave + 1);
   }
 
+  // 更新子彈
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
+    b.mesh.position.addScaledVector(b.vel, dt);
+    b.life -= dt;
 
-    let remove = b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height;
-    if (!remove) {
-      for (const ob of obstacles) {
-        if (circleRectCollide(b.x, b.y, b.r, ob.x, ob.y, ob.w, ob.h)) {
-          remove = true;
-          spawnParticles(b.x, b.y, b.color, 4);
-          break;
-        }
-      }
-    }
+    let remove = b.life <= 0 || b.mesh.position.y < 0.05 || collidesWithObstacles(b.mesh.position.x, b.mesh.position.z, 0.15);
 
     if (!remove && b.fromPlayer) {
       for (let j = enemies.length - 1; j >= 0; j--) {
         const e = enemies[j];
-        if (Math.hypot(b.x - e.x, b.y - e.y) < b.r + e.r) {
-          e.hp -= b.dmg;
+        if (b.mesh.position.distanceTo(e.mesh.position) < 1.15) {
+          e.hp -= 20;
           remove = true;
-          spawnParticles(b.x, b.y, "#ff7043", 5);
+          playSound(240, "triangle", 0.06, 0.04);
           if (e.hp <= 0) {
             score += e.isFast ? 150 : 100;
-            spawnParticles(e.x, e.y, "#ff5252", 14);
-            playSound(170, "triangle", 0.14, 0.08);
-            if (Math.random() < 0.24) {
-              pickups.push({
-                x: e.x,
-                y: e.y,
-                r: 10,
-                type: Math.random() < 0.55 ? "heal" : "spread",
-                ttl: 9
-              });
-            }
+            scene.remove(e.mesh);
             enemies.splice(j, 1);
+            playSound(140, "sawtooth", 0.14, 0.06);
           }
           break;
         }
       }
     } else if (!remove && !b.fromPlayer) {
-      if (Math.hypot(b.x - player.x, b.y - player.y) < b.r + player.r) {
+      if (b.mesh.position.distanceTo(camera.position) < 1.1) {
         remove = true;
-        if (player.invulnTimer <= 0) {
-          player.hp -= 12;
-          player.invulnTimer = 0.35;
-          spawnParticles(player.x, player.y, "#ff1744", 10);
-          playSound(120, "sawtooth", 0.15, 0.08);
+        if (invulnTimer <= 0) {
+          hp -= 12;
+          invulnTimer = 0.4;
+          playSound(110, "sawtooth", 0.14, 0.07);
         }
       }
     }
 
-    if (remove) bullets.splice(i, 1);
+    if (remove) {
+      scene.remove(b.mesh);
+      bullets.splice(i, 1);
+    }
   }
 
+  // 更新敵人
   for (const e of enemies) {
-    const ang = Math.atan2(player.y - e.y, player.x - e.x);
-    e.x += Math.cos(ang) * e.speed * dt;
-    e.y += Math.sin(ang) * e.speed * dt;
-    resolveObstacleCollision(e);
+    e.mesh.rotation.y += dt * 2.5;
+    const toPlayer = new THREE.Vector3().subVectors(camera.position, e.mesh.position);
+    const dist = toPlayer.length();
+    toPlayer.y = 0;
 
-    if (Math.hypot(player.x - e.x, player.y - e.y) < player.r + e.r && player.invulnTimer <= 0) {
-      player.hp -= 15;
-      player.invulnTimer = 0.5;
-      playSound(110, "sawtooth", 0.16, 0.08);
+    if (dist > 3.5) {
+      toPlayer.normalize().multiplyScalar(e.speed * dt);
+      const nx = e.mesh.position.x + toPlayer.x;
+      const nz = e.mesh.position.z + toPlayer.z;
+      if (!collidesWithObstacles(nx, e.mesh.position.z, 0.85)) e.mesh.position.x = nx;
+      if (!collidesWithObstacles(e.mesh.position.x, nz, 0.85)) e.mesh.position.z = nz;
+    }
+
+    if (dist < 1.7 && invulnTimer <= 0) {
+      hp -= 15;
+      invulnTimer = 0.55;
+      playSound(100, "sawtooth", 0.16, 0.07);
     }
 
     e.shootCooldown -= dt;
     if (e.shootCooldown <= 0) {
-      e.shootCooldown = Math.max(0.85, 2.0 - wave * 0.08) + Math.random() * 0.5;
+      e.shootCooldown = Math.max(1.0, 2.3 - wave * 0.08) + Math.random() * 0.6;
+      const dir = new THREE.Vector3().subVectors(camera.position, e.mesh.position).normalize();
+      const mesh = new THREE.Mesh(laserGeo, enemyLaserMat);
+      mesh.position.copy(e.mesh.position).addScaledVector(dir, 1.0);
+      scene.add(mesh);
       bullets.push({
-        x: e.x + Math.cos(ang) * (e.r + 4),
-        y: e.y + Math.sin(ang) * (e.r + 4),
-        vx: Math.cos(ang) * 290,
-        vy: Math.sin(ang) * 290,
-        r: 4.5,
+        mesh,
+        vel: dir.multiplyScalar(18),
         fromPlayer: false,
-        color: "#ff5252"
+        life: 3.0
       });
     }
   }
 
-  for (let i = pickups.length - 1; i >= 0; i--) {
-    const p = pickups[i];
-    p.ttl -= dt;
-    if (Math.hypot(player.x - p.x, player.y - p.y) < player.r + p.r) {
-      if (p.type === "heal") {
-        player.hp = Math.min(player.maxHp, player.hp + 25);
-        playSound(760, "sine", 0.14, 0.07);
-      } else {
-        player.spreadTimer = 8;
-        playSound(880, "triangle", 0.16, 0.07);
-      }
-      pickups.splice(i, 1);
-      continue;
-    }
-    if (p.ttl <= 0) pickups.splice(i, 1);
-  }
-
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const pt = particles[i];
-    pt.x += pt.vx * dt;
-    pt.y += pt.vy * dt;
-    pt.life -= dt;
-    if (pt.life <= 0) particles.splice(i, 1);
-  }
-
   updateHud();
-
-  if (player.hp <= 0) {
-    gameRunning = false;
-    finalStatsEl.textContent = `最終分數：${score}｜最高波數：${wave}`;
-    gameOverOverlay.classList.remove("hidden");
-  }
-}
-
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  ctx.strokeStyle = "rgba(79, 195, 247, 0.07)";
-  ctx.lineWidth = 1;
-  for (let x = 0; x < canvas.width; x += 40) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
-    ctx.stroke();
-  }
-  for (let y = 0; y < canvas.height; y += 40) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-    ctx.stroke();
-  }
-
-  for (const ob of obstacles) {
-    ctx.fillStyle = "#1b2b48";
-    ctx.strokeStyle = "#4fc3f7";
-    ctx.lineWidth = 2;
-    ctx.fillRect(ob.x, ob.y, ob.w, ob.h);
-    ctx.strokeRect(ob.x, ob.y, ob.w, ob.h);
-  }
-
-  for (const p of pickups) {
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = p.type === "heal" ? "#66bb6a" : "#ffd54f";
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  const aimAngle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
-  ctx.save();
-  ctx.translate(player.x, player.y);
-  ctx.rotate(aimAngle);
-  ctx.beginPath();
-  ctx.arc(0, 0, player.r, 0, Math.PI * 2);
-  ctx.fillStyle = player.invulnTimer > 0 ? "#80deea" : "#00e5ff";
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(6, -3, 14, 6);
-  ctx.restore();
-
-  for (const e of enemies) {
-    ctx.beginPath();
-    ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-    ctx.fillStyle = e.isFast ? "#ff9800" : "#ef5350";
-    ctx.fill();
-    ctx.strokeStyle = "#ffcdd2";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  for (const b of bullets) {
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-    ctx.fillStyle = b.color;
-    ctx.fill();
-  }
-
-  for (const pt of particles) {
-    ctx.globalAlpha = Math.max(0, pt.life * 3);
-    ctx.fillStyle = pt.color;
-    ctx.fillRect(pt.x - 2, pt.y - 2, 4, 4);
-  }
-  ctx.globalAlpha = 1;
+  if (hp <= 0) endGame();
 }
 
 let lastTime = performance.now();
-function loop(now) {
+function animate(now) {
+  requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   update(dt, now);
-  draw();
-  requestAnimationFrame(loop);
+  renderer.render(scene, camera);
 }
 
+// 事件監聽
 window.addEventListener("keydown", (e) => { keys[e.code] = true; });
 window.addEventListener("keyup", (e) => { keys[e.code] = false; });
 
-canvas.addEventListener("mousemove", (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  mouse.x = (e.clientX - rect.left) * scaleX;
-  mouse.y = (e.clientY - rect.top) * scaleY;
+window.addEventListener("mousemove", (e) => {
+  if (!pointerLocked) return;
+  yaw -= e.movementX * 0.0022;
+  pitch -= e.movementY * 0.0022;
+  pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+  camera.rotation.set(pitch, yaw, 0);
 });
 
-canvas.addEventListener("mousedown", (e) => {
-  if (e.button === 0) mouse.down = true;
-});
-window.addEventListener("mouseup", () => { mouse.down = false; });
+window.addEventListener("mousedown", (e) => { if (e.button === 0) mouseDown = true; });
+window.addEventListener("mouseup", () => { mouseDown = false; });
 
-startBtn.addEventListener("click", resetGame);
+document.addEventListener("pointerlockchange", () => {
+  pointerLocked = document.pointerLockElement === renderer.domElement;
+  if (!pointerLocked && gameRunning && hp > 0) {
+    startOverlay.classList.remove("hidden");
+  } else if (pointerLocked && gameRunning) {
+    startOverlay.classList.add("hidden");
+  }
+});
+
+startBtn.addEventListener("click", () => {
+  if (gameRunning && hp > 0) {
+    renderer.domElement.requestPointerLock();
+  } else {
+    resetGame();
+  }
+});
 restartBtn.addEventListener("click", resetGame);
 
-requestAnimationFrame(loop);
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+camera.position.set(0, PLAYER_HEIGHT, 14);
+animate(performance.now());
