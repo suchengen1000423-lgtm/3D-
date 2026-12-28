@@ -10,7 +10,6 @@ const finalStatsEl = document.getElementById("finalStats");
 const startBtn = document.getElementById("startBtn");
 const restartBtn = document.getElementById("restartBtn");
 
-// Web Audio 合成音效
 let audioCtx = null;
 function playSound(freq, type = "square", duration = 0.08, volume = 0.05) {
   try {
@@ -28,7 +27,6 @@ function playSound(freq, type = "square", duration = 0.08, volume = 0.05) {
   } catch (_) {}
 }
 
-// Three.js 場景設定
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050811);
 scene.fog = new THREE.FogExp2(0x050811, 0.018);
@@ -39,29 +37,28 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 document.body.appendChild(renderer.domElement);
 
-// 燈光
-scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
 const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.2);
 dirLight.position.set(15, 30, 10);
 scene.add(dirLight);
 
-// 第一人稱手持 3D 雷射槍模型
 function createViewModelGun() {
   const gunRoot = new THREE.Group();
-  gunRoot.position.set(0.32, -0.28, -0.55);
+  gunRoot.position.set(0.24, -0.22, -0.5);
 
   const recoilGroup = new THREE.Group();
   gunRoot.add(recoilGroup);
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
+    color: 0x334155,
+    emissive: 0x0f172a,
     roughness: 0.35,
     metalness: 0.7
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: 0x00e5ff,
     emissive: 0x00b8d4,
-    emissiveIntensity: 0.6,
+    emissiveIntensity: 0.7,
     roughness: 0.25,
     metalness: 0.4
   });
@@ -106,7 +103,6 @@ function createViewModelGun() {
 
 const viewGun = createViewModelGun();
 
-// 地板與格線
 const ARENA_SIZE = 44;
 const floorGeo = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE);
 const floorMat = new THREE.MeshStandardMaterial({ color: 0x0c1528, roughness: 0.85, metalness: 0.2 });
@@ -118,7 +114,6 @@ const grid = new THREE.GridHelper(ARENA_SIZE, 22, 0x29b6f6, 0x162844);
 grid.position.y = 0.02;
 scene.add(grid);
 
-// 四周圍牆
 const wallMat = new THREE.MeshStandardMaterial({ color: 0x10203b, emissive: 0x07243d, roughness: 0.6 });
 function addWall(w, h, d, x, y, z) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
@@ -131,7 +126,6 @@ addWall(ARENA_SIZE, 4, 1, 0, 2, half);
 addWall(1, 4, ARENA_SIZE, -half, 2, 0);
 addWall(1, 4, ARENA_SIZE, half, 2, 0);
 
-// 場內 3D 掩體
 const obstacles = [];
 const coverMat = new THREE.MeshStandardMaterial({ color: 0x1b3358, emissive: 0x0a2540, roughness: 0.5 });
 const coverLayout = [
@@ -153,7 +147,6 @@ for (const c of coverLayout) {
   });
 }
 
-// 選用：嘗試載入外部 enemy.glb（若無則自動用圓潤人型）
 let enemyTemplate = null;
 if (typeof THREE.GLTFLoader === "function") {
   const gltfLoader = new THREE.GLTFLoader();
@@ -180,7 +173,6 @@ function makeLimbGeometry(radius, length, fallbackRadius) {
   );
 }
 
-// 圓潤關節＋五官頭髮人型角色
 function createProceduralHumanoid(isFast) {
   const group = new THREE.Group();
 
@@ -189,26 +181,10 @@ function createProceduralHumanoid(isFast) {
   const skinColor = 0xf1c29b;
   const hairColor = isFast ? 0x2b1b12 : 0x1c2536;
 
-  const suitMat = new THREE.MeshStandardMaterial({
-    color: suitColor,
-    roughness: 0.45,
-    metalness: 0.15
-  });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: trimColor,
-    roughness: 0.35,
-    metalness: 0.3
-  });
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: skinColor,
-    roughness: 0.65,
-    metalness: 0.02
-  });
-  const hairMat = new THREE.MeshStandardMaterial({
-    color: hairColor,
-    roughness: 0.8,
-    metalness: 0.05
-  });
+  const suitMat = new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.45, metalness: 0.15 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.35, metalness: 0.3 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.65, metalness: 0.02 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.8, metalness: 0.05 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
   const rig = new THREE.Group();
@@ -263,13 +239,10 @@ function createProceduralHumanoid(isFast) {
   const leftShoulderPivot = new THREE.Group();
   leftShoulderPivot.position.set(-0.37, 1.4, 0);
   rig.add(leftShoulderPivot);
-
   leftShoulderPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
-
   const leftArm = new THREE.Mesh(makeLimbGeometry(0.085, 0.44), suitMat);
   leftArm.position.set(0, -0.28, 0);
   leftShoulderPivot.add(leftArm);
-
   const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
   leftHand.position.set(0, -0.56, 0);
   leftShoulderPivot.add(leftHand);
@@ -277,27 +250,41 @@ function createProceduralHumanoid(isFast) {
   const rightShoulderPivot = new THREE.Group();
   rightShoulderPivot.position.set(0.37, 1.4, 0);
   rig.add(rightShoulderPivot);
-
   rightShoulderPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
-
   const rightArm = new THREE.Mesh(makeLimbGeometry(0.085, 0.44), suitMat);
   rightArm.position.set(0, -0.28, 0);
   rightShoulderPivot.add(rightArm);
-
   const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
   rightHand.position.set(0, -0.56, 0);
   rightShoulderPivot.add(rightHand);
 
+  const gunGroup = new THREE.Group();
+  const enemyGunMat = new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.4, metalness: 0.65 });
+  const enemyGlowMat = new THREE.MeshStandardMaterial({
+    color: isFast ? 0xffab40 : 0xff5252,
+    emissive: isFast ? 0xff6d00 : 0xd50000,
+    emissiveIntensity: 0.65,
+    roughness: 0.25
+  });
+  const enemyReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.42), enemyGunMat);
+  enemyReceiver.position.set(0, -0.58, 0.14);
+  gunGroup.add(enemyReceiver);
+  const enemyBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 10), enemyGunMat);
+  enemyBarrel.rotation.x = Math.PI / 2;
+  enemyBarrel.position.set(0, -0.56, 0.44);
+  gunGroup.add(enemyBarrel);
+  const enemyCore = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.028, 0.22), enemyGlowMat);
+  enemyCore.position.set(0, -0.56, 0.16);
+  gunGroup.add(enemyCore);
+  rightShoulderPivot.add(gunGroup);
+
   const leftHipPivot = new THREE.Group();
   leftHipPivot.position.set(-0.15, 0.82, 0);
   rig.add(leftHipPivot);
-
   leftHipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
-
   const leftLeg = new THREE.Mesh(makeLimbGeometry(0.105, 0.48), suitMat);
   leftLeg.position.set(0, -0.32, 0);
   leftHipPivot.add(leftLeg);
-
   const leftShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.3), trimMat);
   leftShoe.position.set(0, -0.68, 0.05);
   leftHipPivot.add(leftShoe);
@@ -305,13 +292,10 @@ function createProceduralHumanoid(isFast) {
   const rightHipPivot = new THREE.Group();
   rightHipPivot.position.set(0.15, 0.82, 0);
   rig.add(rightHipPivot);
-
   rightHipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
-
   const rightLeg = new THREE.Mesh(makeLimbGeometry(0.105, 0.48), suitMat);
   rightLeg.position.set(0, -0.32, 0);
   rightHipPivot.add(rightLeg);
-
   const rightShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.3), trimMat);
   rightShoe.position.set(0, -0.68, 0.05);
   rightHipPivot.add(rightShoe);
@@ -322,12 +306,12 @@ function createProceduralHumanoid(isFast) {
     rightLeg: rightHipPivot,
     leftArm: leftShoulderPivot,
     rightArm: rightShoulderPivot,
+    gun: gunGroup,
     walkPhase: Math.random() * Math.PI * 2
   };
   return group;
 }
 
-// 遊戲狀態
 let gameRunning = false;
 let pointerLocked = false;
 let score = 0;
@@ -491,15 +475,14 @@ function update(dt, now) {
     onGround = true;
   }
 
-  // 槍枝走路晃動與後座力恢復
   if (isMoving && onGround) {
     viewGun.bobPhase += dt * 11;
   } else {
     viewGun.bobPhase += dt * 2;
   }
   const bobAmp = isMoving && onGround ? 0.014 : 0.003;
-  viewGun.root.position.x = 0.32 + Math.cos(viewGun.bobPhase * 0.5) * bobAmp;
-  viewGun.root.position.y = -0.28 + Math.abs(Math.sin(viewGun.bobPhase)) * bobAmp;
+  viewGun.root.position.x = 0.24 + Math.cos(viewGun.bobPhase * 0.5) * bobAmp;
+  viewGun.root.position.y = -0.22 + Math.abs(Math.sin(viewGun.bobPhase)) * bobAmp;
 
   if (viewGun.recoilAmount > 0) {
     viewGun.recoilAmount = Math.max(0, viewGun.recoilAmount - dt * 0.65);
@@ -606,10 +589,21 @@ function update(dt, now) {
     if (e.shootCooldown <= 0) {
       e.shootCooldown = Math.max(1.0, 2.3 - wave * 0.08) + Math.random() * 0.6;
       const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.2, camera.position.z);
-      const origin = new THREE.Vector3(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
+      const origin = new THREE.Vector3();
+
+      if (e.mesh.userData && e.mesh.userData.gun) {
+        e.mesh.userData.gun.getWorldPosition(origin);
+        const muzzleOffset = new THREE.Vector3(0, -0.56, 0.56).applyQuaternion(
+          e.mesh.userData.gun.getWorldQuaternion(new THREE.Quaternion())
+        );
+        origin.add(muzzleOffset);
+      } else {
+        origin.set(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
+      }
+
       const dir = aimTarget.sub(origin).normalize();
       const mesh = new THREE.Mesh(laserGeo, enemyLaserMat);
-      mesh.position.copy(origin).addScaledVector(dir, 0.8);
+      mesh.position.copy(origin);
       scene.add(mesh);
       bullets.push({
         mesh,
