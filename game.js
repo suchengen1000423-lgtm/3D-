@@ -466,7 +466,8 @@ function createProceduralHumanoid(isFast) {
     reticleColor: isFast ? 0xffab40 : 0xff5252,
     includeFlash: false
   });
-  enemyGun.scale.setScalar(1.3);
+  // 左右與上下顛倒，Z 軸保留正值維持槍口向前
+  enemyGun.scale.set(-1.3, -1.3, 1.3);
   enemyGun.position.set(0, 0, -0.22);
   aimGunPivot.add(enemyGun);
 
@@ -822,7 +823,6 @@ function update(dt, now) {
       if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-        // 讓槍管局部 -Z 對齊世界空間垂直向上（+Y）
         const localVerticalUpDir = worldUp.clone().applyQuaternion(parentQuatInv).normalize();
 
         const verticalUpQuat = new THREE.Quaternion().setFromUnitVectors(
