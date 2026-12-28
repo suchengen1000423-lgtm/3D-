@@ -781,7 +781,7 @@ function update(dt, now) {
     }
   }
 
-  const worldDown = new THREE.Vector3(0, -1, 0);
+  const worldUp = new THREE.Vector3(0, 1, 0);
 
   for (const e of enemies) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
@@ -822,15 +822,15 @@ function update(dt, now) {
       if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-        // 讓槍管局部 -Z 對齊世界空間垂直向下（-Y）
-        const localVerticalDownDir = worldDown.clone().applyQuaternion(parentQuatInv).normalize();
+        // 讓槍管局部 -Z 對齊世界空間垂直向上（+Y）
+        const localVerticalUpDir = worldUp.clone().applyQuaternion(parentQuatInv).normalize();
 
-        const verticalDownQuat = new THREE.Quaternion().setFromUnitVectors(
+        const verticalUpQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
-          localVerticalDownDir
+          localVerticalUpDir
         );
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
-        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(verticalDownQuat, e.mesh.userData.aimRaise));
+        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(verticalUpQuat, e.mesh.userData.aimRaise));
       }
 
       if (e.mesh.userData.rig) {
