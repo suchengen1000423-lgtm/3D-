@@ -100,7 +100,6 @@ function createViewModelGun() {
   upperReceiver.position.set(0, 0.045, -0.035);
   recoilGroup.add(upperReceiver);
 
-  // 拋殼口防塵蓋與右側拉機柄
   const ejectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.032, 0.075), anodizedDarkMat);
   ejectionPort.position.set(0.038, 0.048, -0.03);
   recoilGroup.add(ejectionPort);
@@ -146,7 +145,7 @@ function createViewModelGun() {
 
   recoilGroup.add(sightGroup);
 
-  // 4. 護木與散熱孔/側邊戰術雷射模組
+  // 4. 護木與散熱孔/側邊戰術模組
   const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.082, 0.29), polymerMat);
   handguard.position.set(0, 0.035, -0.295);
   recoilGroup.add(handguard);
@@ -203,7 +202,7 @@ function createViewModelGun() {
 
   recoilGroup.add(magGroup);
 
-  // 7. 人體工學握把（帶防滑橫紋）
+  // 7. 人體工學握把
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.132, 0.068), gripMat);
   grip.position.set(0, -0.1, 0.065);
   grip.rotation.x = 0.28;
@@ -435,7 +434,7 @@ function createProceduralHumanoid(isFast) {
   rightHand.position.set(0, -0.56, 0);
   rightShoulderPivot.add(rightHand);
 
-  // 對手手持武器（掛在右手腕位置，手臂向前舉起時槍口指向 +Z 前方）
+  // 對手手持武器
   const gunGroup = new THREE.Group();
   const enemyGunMat = new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.36, metalness: 0.78 });
   const enemyGlowMat = new THREE.MeshStandardMaterial({
@@ -513,9 +512,48 @@ let spawnTimer = 0;
 let lastShot = 0;
 let mouseDown = false;
 
-const laserGeo = new THREE.SphereGeometry(0.16, 8, 8);
-const playerLaserMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
-const enemyLaserMat = new THREE.MeshBasicMaterial({ color: 0xff5252 });
+// 射線狀子彈幾何體與材質（沿 +Z 軸延伸，方便以 lookAt 對齊飛行方向）
+function createRayBulletMesh(isPlayer) {
+  const rayGroup = new THREE.Group();
+  const length = isPlayer ? 2.2 : 1.5;
+  const radius = isPlayer ? 0.045 : 0.055;
+
+  const coreGeo = new THREE.CylinderGeometry(radius, radius, length, 8);
+  coreGeo.rotateX(Math.PI / 2);
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: isPlayer ? 0x7df9ff : 0xff6b6b
+  });
+
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+  rayGroup.add(coreMesh);
+
+  const auraGeo = new THREE.CylinderGeometry(radius * 2.1, radius * 2.1, length * 0.85, 8);
+  auraGeo.rotateX(Math.PI / 2);
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: isPlayer ? 0x00b8d4 : 0xff1744,
+    transparent: true,
+    opacity: 0.42
+  });
+  const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+  rayGroup.add(auraMesh);
+
+  return rayGroup;
+}
+
+function spawnRayBullet(origin, dir, speed, fromPlayer, life) {
+  const mesh = createRayBulletMesh(fromPlayer);
+  mesh.position.copy(origin);
+  mesh.lookAt(origin.clone().add(dir));
+  scene.add(mesh);
+
+  bullets.push({
+    mesh,
+    vel: dir.clone().normalize().multiplyScalar(speed),
+    fromPlayer,
+    life
+  });
+}
 
 function updateHud() {
   hpEl.textContent = Math.max(0, Math.ceil(hp));
@@ -575,16 +613,8 @@ function shootPlayer(now) {
   viewGun.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
 
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
-  const mesh = new THREE.Mesh(laserGeo, playerLaserMat);
-  mesh.position.copy(camera.position).addScaledVector(dir, 0.95);
-  scene.add(mesh);
-
-  bullets.push({
-    mesh,
-    vel: dir.multiplyScalar(48),
-    fromPlayer: true,
-    life: 2.0
-  });
+  const origin = camera.position.clone().addScaledVector(dir, 1.2);
+  spawnRayBullet(origin, dir, 65, true, 2.0);
   playSound(560, "sawtooth", 0.06, 0.04);
 }
 
@@ -737,7 +767,6 @@ function update(dt, now) {
   for (const e of enemies) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
 
-    // 開火前 0.35 秒開始舉槍瞄準，射擊後維持短暫舉槍再放下
     e.shootCooldown -= dt;
     const isRaisingGun = e.shootCooldown <= 0.35 || e.aimTimer > 0;
     if (e.aimTimer > 0) {
@@ -753,7 +782,6 @@ function update(dt, now) {
       e.mesh.userData.rightLeg.rotation.x = -swing;
       e.mesh.userData.leftArm.rotation.x = -swing * 0.75;
 
-      // 平滑切換右臂舉槍瞄準（rotation.x 往 -PI/2 方向抬起）與跑步擺動
       const targetRaise = isRaisingGun ? 1 : 0;
       e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 12);
       const aimAngle = -Math.PI * 0.46;
@@ -804,15 +832,7 @@ function update(dt, now) {
       }
 
       const dir = aimTarget.sub(origin).normalize();
-      const mesh = new THREE.Mesh(laserGeo, enemyLaserMat);
-      mesh.position.copy(origin);
-      scene.add(mesh);
-      bullets.push({
-        mesh,
-        vel: dir.multiplyScalar(18),
-        fromPlayer: false,
-        life: 3.0
-      });
+      spawnRayBullet(origin, dir, 22, false, 3.0);
     }
   }
 
