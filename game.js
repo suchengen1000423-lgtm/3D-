@@ -40,8 +40,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 document.body.appendChild(renderer.domElement);
 
 // 燈光
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.15);
+scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.2);
 dirLight.position.set(15, 30, 10);
 scene.add(dirLight);
 
@@ -92,7 +92,7 @@ for (const c of coverLayout) {
   });
 }
 
-// 選用：嘗試載入外部 enemy.glb（若無則自動用簡易人型）
+// 選用：嘗試載入外部 enemy.glb（若無則自動用圓潤人型）
 let enemyTemplate = null;
 if (typeof THREE.GLTFLoader === "function") {
   const gltfLoader = new THREE.GLTFLoader();
@@ -107,43 +107,166 @@ if (typeof THREE.GLTFLoader === "function") {
   );
 }
 
-// 程式拼出簡易人型（頭、軀幹、四肢）
+function makeLimbGeometry(radius, length, fallbackRadius) {
+  if (typeof THREE.CapsuleGeometry === "function") {
+    return new THREE.CapsuleGeometry(radius, length, 6, 12);
+  }
+  return new THREE.CylinderGeometry(
+    fallbackRadius ?? radius,
+    fallbackRadius ?? radius,
+    length + radius * 2,
+    12
+  );
+}
+
+// 圓潤關節＋五官頭髮人型角色
 function createProceduralHumanoid(isFast) {
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: isFast ? 0xff9800 : 0xef5350,
-    roughness: 0.45
-  });
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0xffccbc,
-    roughness: 0.6
-  });
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.85, 0.4), bodyMat);
+  const suitColor = isFast ? 0xf57c00 : 0xd32f2f;
+  const trimColor = isFast ? 0xffb74d : 0x90caf9;
+  const skinColor = 0xf1c29b;
+  const hairColor = isFast ? 0x2b1b12 : 0x1c2536;
+
+  const suitMat = new THREE.MeshStandardMaterial({
+    color: suitColor,
+    roughness: 0.45,
+    metalness: 0.15
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: trimColor,
+    roughness: 0.35,
+    metalness: 0.3
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: skinColor,
+    roughness: 0.65,
+    metalness: 0.02
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: hairColor,
+    roughness: 0.8,
+    metalness: 0.05
+  });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+
+  const rig = new THREE.Group();
+  group.add(rig);
+
+  // 軀幹與腰帶
+  const torso = new THREE.Mesh(makeLimbGeometry(0.28, 0.42), suitMat);
   torso.position.y = 1.15;
-  group.add(torso);
+  torso.scale.set(1.15, 1, 0.78);
+  rig.add(torso);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), headMat);
-  head.position.y = 1.82;
-  group.add(head);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.28, 0.12, 16), trimMat);
+  belt.position.y = 0.86;
+  belt.scale.set(1.12, 1, 0.78);
+  rig.add(belt);
 
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.75, 0.22), bodyMat);
-  leftArm.position.set(-0.5, 1.18, 0);
-  group.add(leftArm);
+  // 頭部、頭髮、眼睛與眉毛
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.72, 0.03);
+  rig.add(headGroup);
 
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.75, 0.22), bodyMat);
-  rightArm.position.set(0.5, 1.18, 0);
-  group.add(rightArm);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 16), skinMat);
+  head.scale.set(0.92, 1.06, 0.98);
+  headGroup.add(head);
 
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.75, 0.28), bodyMat);
-  leftLeg.position.set(-0.2, 0.375, 0);
-  group.add(leftLeg);
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.252, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairMat
+  );
+  hairCap.position.set(0, 0.03, -0.02);
+  hairCap.rotation.x = -0.22;
+  hairCap.scale.set(0.95, 1.05, 1.04);
+  headGroup.add(hairCap);
 
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.75, 0.28), bodyMat);
-  rightLeg.position.set(0.2, 0.375, 0);
-  group.add(rightLeg);
+  const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), eyeMat);
+  leftEye.position.set(-0.08, 0.02, 0.225);
+  headGroup.add(leftEye);
 
-  group.userData = { leftLeg, rightLeg, walkPhase: Math.random() * Math.PI * 2 };
+  const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), eyeMat);
+  rightEye.position.set(0.08, 0.02, 0.225);
+  headGroup.add(rightEye);
+
+  const browGeo = new THREE.BoxGeometry(0.075, 0.022, 0.025);
+  const leftBrow = new THREE.Mesh(browGeo, hairMat);
+  leftBrow.position.set(-0.08, 0.065, 0.22);
+  leftBrow.rotation.z = -0.08;
+  headGroup.add(leftBrow);
+
+  const rightBrow = new THREE.Mesh(browGeo, hairMat);
+  rightBrow.position.set(0.08, 0.065, 0.22);
+  rightBrow.rotation.z = 0.08;
+  headGroup.add(rightBrow);
+
+  // 左右手臂樞紐
+  const leftShoulderPivot = new THREE.Group();
+  leftShoulderPivot.position.set(-0.37, 1.4, 0);
+  rig.add(leftShoulderPivot);
+
+  leftShoulderPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
+
+  const leftArm = new THREE.Mesh(makeLimbGeometry(0.085, 0.44), suitMat);
+  leftArm.position.set(0, -0.28, 0);
+  leftShoulderPivot.add(leftArm);
+
+  const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
+  leftHand.position.set(0, -0.56, 0);
+  leftShoulderPivot.add(leftHand);
+
+  const rightShoulderPivot = new THREE.Group();
+  rightShoulderPivot.position.set(0.37, 1.4, 0);
+  rig.add(rightShoulderPivot);
+
+  rightShoulderPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
+
+  const rightArm = new THREE.Mesh(makeLimbGeometry(0.085, 0.44), suitMat);
+  rightArm.position.set(0, -0.28, 0);
+  rightShoulderPivot.add(rightArm);
+
+  const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
+  rightHand.position.set(0, -0.56, 0);
+  rightShoulderPivot.add(rightHand);
+
+  // 左右腿樞紐
+  const leftHipPivot = new THREE.Group();
+  leftHipPivot.position.set(-0.15, 0.82, 0);
+  rig.add(leftHipPivot);
+
+  leftHipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
+
+  const leftLeg = new THREE.Mesh(makeLimbGeometry(0.105, 0.48), suitMat);
+  leftLeg.position.set(0, -0.32, 0);
+  leftHipPivot.add(leftLeg);
+
+  const leftShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.3), trimMat);
+  leftShoe.position.set(0, -0.68, 0.05);
+  leftHipPivot.add(leftShoe);
+
+  const rightHipPivot = new THREE.Group();
+  rightHipPivot.position.set(0.15, 0.82, 0);
+  rig.add(rightHipPivot);
+
+  rightHipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), trimMat));
+
+  const rightLeg = new THREE.Mesh(makeLimbGeometry(0.105, 0.48), suitMat);
+  rightLeg.position.set(0, -0.32, 0);
+  rightHipPivot.add(rightLeg);
+
+  const rightShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.3), trimMat);
+  rightShoe.position.set(0, -0.68, 0.05);
+  rightHipPivot.add(rightShoe);
+
+  group.userData = {
+    rig,
+    leftLeg: leftHipPivot,
+    rightLeg: rightHipPivot,
+    leftArm: leftShoulderPivot,
+    rightArm: rightShoulderPivot,
+    walkPhase: Math.random() * Math.PI * 2
+  };
   return group;
 }
 
@@ -364,10 +487,17 @@ function update(dt, now) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
 
     if (e.mesh.userData && e.mesh.userData.leftLeg) {
-      e.mesh.userData.walkPhase += dt * e.speed * 1.6;
-      const swing = Math.sin(e.mesh.userData.walkPhase) * 0.55;
+      e.mesh.userData.walkPhase += dt * e.speed * 1.8;
+      const phase = e.mesh.userData.walkPhase;
+      const swing = Math.sin(phase) * 0.6;
+
       e.mesh.userData.leftLeg.rotation.x = swing;
       e.mesh.userData.rightLeg.rotation.x = -swing;
+      e.mesh.userData.leftArm.rotation.x = -swing * 0.75;
+      e.mesh.userData.rightArm.rotation.x = swing * 0.75;
+      if (e.mesh.userData.rig) {
+        e.mesh.userData.rig.position.y = Math.abs(Math.cos(phase)) * 0.07;
+      }
     }
 
     const toPlayer = new THREE.Vector3().subVectors(camera.position, e.mesh.position);
