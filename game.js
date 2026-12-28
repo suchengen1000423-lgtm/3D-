@@ -10,6 +10,7 @@ const finalStatsEl = document.getElementById("finalStats");
 const startBtn = document.getElementById("startBtn");
 const restartBtn = document.getElementById("restartBtn");
 
+// Web Audio 合成音效
 let audioCtx = null;
 function playSound(freq, type = "square", duration = 0.08, volume = 0.05) {
   try {
@@ -27,6 +28,7 @@ function playSound(freq, type = "square", duration = 0.08, volume = 0.05) {
   } catch (_) {}
 }
 
+// Three.js 場景設定
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050811);
 scene.fog = new THREE.FogExp2(0x050811, 0.018);
@@ -37,56 +39,155 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 document.body.appendChild(renderer.domElement);
 
+// 燈光
 scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.2);
+const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.25);
 dirLight.position.set(15, 30, 10);
 scene.add(dirLight);
 
+// 第一人稱手持多層次戰術槍械模型
 function createViewModelGun() {
   const gunRoot = new THREE.Group();
-  gunRoot.position.set(0.24, -0.22, -0.5);
+  gunRoot.position.set(0.24, -0.22, -0.48);
 
   const recoilGroup = new THREE.Group();
   gunRoot.add(recoilGroup);
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    emissive: 0x0f172a,
-    roughness: 0.35,
-    metalness: 0.7
+  const metalBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x2a313a,
+    roughness: 0.36,
+    metalness: 0.78
   });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: 0x00e5ff,
-    emissive: 0x00b8d4,
-    emissiveIntensity: 0.7,
-    roughness: 0.25,
-    metalness: 0.4
+  const darkSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x171b20,
+    roughness: 0.28,
+    metalness: 0.88
+  });
+  const polymerMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2228,
+    roughness: 0.78,
+    metalness: 0.12
+  });
+  const sightGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8
   });
 
-  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.42), bodyMat);
-  recoilGroup.add(receiver);
+  // 1. 下機匣與上機匣
+  const lowerReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.075, 0.24), metalBodyMat);
+  lowerReceiver.position.set(0, -0.01, -0.02);
+  recoilGroup.add(lowerReceiver);
 
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 12), bodyMat);
+  const upperReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.085, 0.26), metalBodyMat);
+  upperReceiver.position.set(0, 0.045, -0.03);
+  recoilGroup.add(upperReceiver);
+
+  // 2. 機匣頂部戰術滑軌小齒紋
+  for (let i = 0; i < 6; i++) {
+    const railSlot = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.012, 0.018), darkSteelMat);
+    railSlot.position.set(0, 0.092, 0.06 - i * 0.036);
+    recoilGroup.add(railSlot);
+  }
+
+  // 3. 全像式瞄準鏡
+  const sightGroup = new THREE.Group();
+  sightGroup.position.set(0, 0.115, 0.01);
+
+  const sightBase = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.016, 0.09), darkSteelMat);
+  sightBase.position.set(0, -0.01, 0);
+  sightGroup.add(sightBase);
+
+  const sightLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.045, 0.075), polymerMat);
+  sightLeftWall.position.set(-0.026, 0.018, 0);
+  sightGroup.add(sightLeftWall);
+
+  const sightRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.045, 0.075), polymerMat);
+  sightRightWall.position.set(0.026, 0.018, 0);
+  sightGroup.add(sightRightWall);
+
+  const sightHood = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.008, 0.075), polymerMat);
+  sightHood.position.set(0, 0.04, 0);
+  sightGroup.add(sightHood);
+
+  const reticleDot = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 8, 8), sightGlowMat);
+  reticleDot.position.set(0, 0.018, 0);
+  sightGroup.add(reticleDot);
+
+  recoilGroup.add(sightGroup);
+
+  // 4. 護木
+  const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.082, 0.28), polymerMat);
+  handguard.position.set(0, 0.035, -0.29);
+  recoilGroup.add(handguard);
+
+  // 5. 槍管與槍口制退器
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.18, 14), darkSteelMat);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.03, -0.32);
+  barrel.position.set(0, 0.038, -0.49);
   recoilGroup.add(barrel);
 
-  const coreStrip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.24), accentMat);
-  coreStrip.position.set(0, 0.03, -0.05);
-  recoilGroup.add(coreStrip);
+  const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.055, 14), darkSteelMat);
+  muzzleBrake.rotation.x = Math.PI / 2;
+  muzzleBrake.position.set(0, 0.038, -0.59);
+  recoilGroup.add(muzzleBrake);
 
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.1), bodyMat);
-  grip.position.set(0, -0.13, 0.1);
-  grip.rotation.x = 0.25;
+  // 6. 彎曲彈匣
+  const magGroup = new THREE.Group();
+  magGroup.position.set(0, -0.115, -0.07);
+  magGroup.rotation.x = 0.16;
+
+  const magazine = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.16, 0.072), darkSteelMat);
+  magGroup.add(magazine);
+
+  const magPlate = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.018, 0.078), polymerMat);
+  magPlate.position.set(0, -0.085, 0);
+  magGroup.add(magPlate);
+
+  recoilGroup.add(magGroup);
+
+  // 7. 手槍握把
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.13, 0.068), polymerMat);
+  grip.position.set(0, -0.1, 0.065);
+  grip.rotation.x = 0.28;
   recoilGroup.add(grip);
 
-  const muzzleFlash = new THREE.Mesh(
-    new THREE.SphereGeometry(0.075, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0x80ffff })
+  // 8. 伸縮槍托
+  const stockTube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.18, 12), darkSteelMat);
+  stockTube.rotation.x = Math.PI / 2;
+  stockTube.position.set(0, 0.035, 0.17);
+  recoilGroup.add(stockTube);
+
+  const stockPad = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.145, 0.11), polymerMat);
+  stockPad.position.set(0, -0.015, 0.24);
+  stockPad.rotation.x = -0.08;
+  recoilGroup.add(stockPad);
+
+  // 9. 多片槍口閃光
+  const muzzleFlashGroup = new THREE.Group();
+  muzzleFlashGroup.position.set(0, 0.038, -0.635);
+  muzzleFlashGroup.visible = false;
+
+  const flashCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.042, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
   );
-  muzzleFlash.position.set(0, 0.03, -0.48);
-  muzzleFlash.visible = false;
-  recoilGroup.add(muzzleFlash);
+  muzzleFlashGroup.add(flashCore);
+
+  const flashSpike1 = new THREE.Mesh(
+    new THREE.ConeGeometry(0.045, 0.16, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffb703 })
+  );
+  flashSpike1.rotation.x = -Math.PI / 2;
+  flashSpike1.position.z = -0.06;
+  muzzleFlashGroup.add(flashSpike1);
+
+  const flashSpike2 = new THREE.Mesh(
+    new THREE.ConeGeometry(0.03, 0.11, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfb8500 })
+  );
+  flashSpike2.rotation.z = Math.PI / 2;
+  muzzleFlashGroup.add(flashSpike2);
+
+  recoilGroup.add(muzzleFlashGroup);
 
   camera.add(gunRoot);
   scene.add(camera);
@@ -94,7 +195,7 @@ function createViewModelGun() {
   return {
     root: gunRoot,
     recoil: recoilGroup,
-    muzzleFlash,
+    muzzleFlash: muzzleFlashGroup,
     recoilAmount: 0,
     flashTimer: 0,
     bobPhase: 0
@@ -103,6 +204,7 @@ function createViewModelGun() {
 
 const viewGun = createViewModelGun();
 
+// 地板與格線
 const ARENA_SIZE = 44;
 const floorGeo = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE);
 const floorMat = new THREE.MeshStandardMaterial({ color: 0x0c1528, roughness: 0.85, metalness: 0.2 });
@@ -114,6 +216,7 @@ const grid = new THREE.GridHelper(ARENA_SIZE, 22, 0x29b6f6, 0x162844);
 grid.position.y = 0.02;
 scene.add(grid);
 
+// 四周圍牆
 const wallMat = new THREE.MeshStandardMaterial({ color: 0x10203b, emissive: 0x07243d, roughness: 0.6 });
 function addWall(w, h, d, x, y, z) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
@@ -126,6 +229,7 @@ addWall(ARENA_SIZE, 4, 1, 0, 2, half);
 addWall(1, 4, ARENA_SIZE, -half, 2, 0);
 addWall(1, 4, ARENA_SIZE, half, 2, 0);
 
+// 場內 3D 掩體
 const obstacles = [];
 const coverMat = new THREE.MeshStandardMaterial({ color: 0x1b3358, emissive: 0x0a2540, roughness: 0.5 });
 const coverLayout = [
@@ -147,6 +251,7 @@ for (const c of coverLayout) {
   });
 }
 
+// 選用：嘗試載入外部 enemy.glb（若無則自動用圓潤人型）
 let enemyTemplate = null;
 if (typeof THREE.GLTFLoader === "function") {
   const gltfLoader = new THREE.GLTFLoader();
@@ -173,6 +278,7 @@ function makeLimbGeometry(radius, length, fallbackRadius) {
   );
 }
 
+// 圓潤關節＋五官頭髮＋手持雷射槍人型角色
 function createProceduralHumanoid(isFast) {
   const group = new THREE.Group();
 
@@ -258,6 +364,7 @@ function createProceduralHumanoid(isFast) {
   rightHand.position.set(0, -0.56, 0);
   rightShoulderPivot.add(rightHand);
 
+  // 對手手持雷射槍
   const gunGroup = new THREE.Group();
   const enemyGunMat = new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.4, metalness: 0.65 });
   const enemyGlowMat = new THREE.MeshStandardMaterial({
@@ -312,6 +419,7 @@ function createProceduralHumanoid(isFast) {
   return group;
 }
 
+// 遊戲狀態
 let gameRunning = false;
 let pointerLocked = false;
 let score = 0;
@@ -388,9 +496,10 @@ function shootPlayer(now) {
   if (now - lastShot < 150) return;
   lastShot = now;
 
-  viewGun.recoilAmount = 0.12;
-  viewGun.flashTimer = 0.045;
+  viewGun.recoilAmount = 0.085;
+  viewGun.flashTimer = 0.04;
   viewGun.muzzleFlash.visible = true;
+  viewGun.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
 
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
   const mesh = new THREE.Mesh(laserGeo, playerLaserMat);
@@ -475,6 +584,7 @@ function update(dt, now) {
     onGround = true;
   }
 
+  // 槍枝走路晃動、後座力回彈與槍口閃光
   if (isMoving && onGround) {
     viewGun.bobPhase += dt * 11;
   } else {
@@ -485,9 +595,10 @@ function update(dt, now) {
   viewGun.root.position.y = -0.22 + Math.abs(Math.sin(viewGun.bobPhase)) * bobAmp;
 
   if (viewGun.recoilAmount > 0) {
-    viewGun.recoilAmount = Math.max(0, viewGun.recoilAmount - dt * 0.65);
+    viewGun.recoilAmount = Math.max(0, viewGun.recoilAmount - dt * 0.55);
   }
   viewGun.recoil.position.z = viewGun.recoilAmount;
+  viewGun.recoil.rotation.x = viewGun.recoilAmount * 0.45;
 
   if (viewGun.flashTimer > 0) {
     viewGun.flashTimer -= dt;
