@@ -230,6 +230,11 @@ function createTacticalRifleMesh(options = {}) {
   buttPad.rotation.x = -0.06;
   rifleGroup.add(buttPad);
 
+  // 槍口位置標記（-Z 方向為槍口前方）
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0.038, -0.64);
+  rifleGroup.add(muzzlePoint);
+
   // 9. 槍口閃光（可選）
   let muzzleFlashGroup = null;
   if (includeFlash) {
@@ -261,7 +266,7 @@ function createTacticalRifleMesh(options = {}) {
     rifleGroup.add(muzzleFlashGroup);
   }
 
-  return { rifleGroup, muzzleFlashGroup };
+  return { rifleGroup, muzzleFlashGroup, muzzlePoint };
 }
 
 // 第一人稱手持戰術步槍模型
@@ -442,6 +447,7 @@ function createProceduralHumanoid(isFast) {
   leftHand.position.set(0, -0.56, 0);
   leftShoulderPivot.add(leftHand);
 
+  // 右肩樞紐與獨立瞄準槍組（槍口沿局部 -Z 方向）
   const rightShoulderPivot = new THREE.Group();
   rightShoulderPivot.position.set(0.37, 1.4, 0);
   rig.add(rightShoulderPivot);
@@ -453,15 +459,17 @@ function createProceduralHumanoid(isFast) {
   rightHand.position.set(0, -0.56, 0);
   rightShoulderPivot.add(rightHand);
 
-  // 對手手持與玩家相同的戰術步槍（右手舉起時槍口指向 +Z 前方）
-  const { rifleGroup: enemyGun } = createTacticalRifleMesh({
+  const aimGunPivot = new THREE.Group();
+  aimGunPivot.position.set(0, -0.45, 0.05);
+  rightShoulderPivot.add(aimGunPivot);
+
+  const { rifleGroup: enemyGun, muzzlePoint } = createTacticalRifleMesh({
     reticleColor: isFast ? 0xffab40 : 0xff5252,
     includeFlash: false
   });
-  enemyGun.scale.setScalar(1.35);
-  enemyGun.position.set(0, -0.56, 0.04);
-  enemyGun.rotation.y = Math.PI;
-  rightShoulderPivot.add(enemyGun);
+  enemyGun.scale.setScalar(1.3);
+  enemyGun.position.set(0, 0, -0.22);
+  aimGunPivot.add(enemyGun);
 
   const leftHipPivot = new THREE.Group();
   leftHipPivot.position.set(-0.15, 0.82, 0);
@@ -491,7 +499,9 @@ function createProceduralHumanoid(isFast) {
     rightLeg: rightHipPivot,
     leftArm: leftShoulderPivot,
     rightArm: rightShoulderPivot,
+    aimGunPivot,
     gun: enemyGun,
+    muzzlePoint,
     walkPhase: Math.random() * Math.PI * 2,
     aimRaise: 0
   };
@@ -774,12 +784,15 @@ function update(dt, now) {
 
   for (const e of enemies) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
+    e.mesh.updateMatrixWorld(true);
 
     e.shootCooldown -= dt;
-    const isRaisingGun = e.shootCooldown <= 0.35 || e.aimTimer > 0;
+    const isRaisingGun = e.shootCooldown <= 0.45 || e.aimTimer > 0;
     if (e.aimTimer > 0) {
       e.aimTimer = Math.max(0, e.aimTimer - dt);
     }
+
+    const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.15, camera.position.z);
 
     if (e.mesh.userData && e.mesh.userData.leftLeg) {
       e.mesh.userData.walkPhase += dt * e.speed * 1.8;
@@ -791,13 +804,35 @@ function update(dt, now) {
       e.mesh.userData.leftArm.rotation.x = -swing * 0.75;
 
       const targetRaise = isRaisingGun ? 1 : 0;
-      e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 12);
-      const aimAngle = -Math.PI * 0.46;
+      e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 14);
+
+      // 舉槍時右臂抬至前方水平（-Math.PI / 2），並讓 aimGunPivot 精準對準玩家
+      const raisedArmAngle = -Math.PI * 0.5;
       e.mesh.userData.rightArm.rotation.x = THREE.MathUtils.lerp(
         swing * 0.75,
-        aimAngle,
+        raisedArmAngle,
         e.mesh.userData.aimRaise
       );
+
+      if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
+        e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
+        const worldAimPos = new THREE.Vector3();
+        e.mesh.userData.aimGunPivot.getWorldPosition(worldAimPos);
+
+        // 計算世界空間下從槍組到目標的方向，轉成 rightArm 局部空間後以 -Z 指向目標
+        const worldDir = aimTarget.clone().sub(worldAimPos).normalize();
+        const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const localDir = worldDir.clone().applyQuaternion(parentQuatInv).normalize();
+
+        // Three.js 的 lookAt 讓物件的 +Z 朝向目標，所以先取 -localDir 當作 +Z 目標
+        const lookQuat = new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, 0, 1),
+          localDir.clone().negate().normalize()
+        );
+        const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
+        const blendedQuat = idleGunQuat.slerp(lookQuat, e.mesh.userData.aimRaise);
+        e.mesh.userData.aimGunPivot.quaternion.copy(blendedQuat);
+      }
 
       if (e.mesh.userData.rig) {
         e.mesh.userData.rig.position.y = Math.abs(Math.cos(phase)) * 0.07;
@@ -826,15 +861,10 @@ function update(dt, now) {
       e.shootCooldown = Math.max(1.0, 2.3 - wave * 0.08) + Math.random() * 0.6;
       e.aimTimer = 0.25;
 
-      const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.2, camera.position.z);
+      e.mesh.updateMatrixWorld(true);
       const origin = new THREE.Vector3();
-
-      if (e.mesh.userData && e.mesh.userData.gun) {
-        e.mesh.userData.gun.getWorldPosition(origin);
-        const muzzleOffset = new THREE.Vector3(0, 0.05, 0.85).applyQuaternion(
-          e.mesh.userData.gun.getWorldQuaternion(new THREE.Quaternion())
-        );
-        origin.add(muzzleOffset);
+      if (e.mesh.userData && e.mesh.userData.muzzlePoint) {
+        e.mesh.userData.muzzlePoint.getWorldPosition(origin);
       } else {
         origin.set(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
       }
