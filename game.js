@@ -45,6 +45,67 @@ const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.2);
 dirLight.position.set(15, 30, 10);
 scene.add(dirLight);
 
+// 第一人稱手持 3D 雷射槍模型
+function createViewModelGun() {
+  const gunRoot = new THREE.Group();
+  gunRoot.position.set(0.32, -0.28, -0.55);
+
+  const recoilGroup = new THREE.Group();
+  gunRoot.add(recoilGroup);
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.35,
+    metalness: 0.7
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: 0x00e5ff,
+    emissive: 0x00b8d4,
+    emissiveIntensity: 0.6,
+    roughness: 0.25,
+    metalness: 0.4
+  });
+
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.42), bodyMat);
+  recoilGroup.add(receiver);
+
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 12), bodyMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.03, -0.32);
+  recoilGroup.add(barrel);
+
+  const coreStrip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.24), accentMat);
+  coreStrip.position.set(0, 0.03, -0.05);
+  recoilGroup.add(coreStrip);
+
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.1), bodyMat);
+  grip.position.set(0, -0.13, 0.1);
+  grip.rotation.x = 0.25;
+  recoilGroup.add(grip);
+
+  const muzzleFlash = new THREE.Mesh(
+    new THREE.SphereGeometry(0.075, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0x80ffff })
+  );
+  muzzleFlash.position.set(0, 0.03, -0.48);
+  muzzleFlash.visible = false;
+  recoilGroup.add(muzzleFlash);
+
+  camera.add(gunRoot);
+  scene.add(camera);
+
+  return {
+    root: gunRoot,
+    recoil: recoilGroup,
+    muzzleFlash,
+    recoilAmount: 0,
+    flashTimer: 0,
+    bobPhase: 0
+  };
+}
+
+const viewGun = createViewModelGun();
+
 // 地板與格線
 const ARENA_SIZE = 44;
 const floorGeo = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE);
@@ -153,7 +214,6 @@ function createProceduralHumanoid(isFast) {
   const rig = new THREE.Group();
   group.add(rig);
 
-  // 軀幹與腰帶
   const torso = new THREE.Mesh(makeLimbGeometry(0.28, 0.42), suitMat);
   torso.position.y = 1.15;
   torso.scale.set(1.15, 1, 0.78);
@@ -164,7 +224,6 @@ function createProceduralHumanoid(isFast) {
   belt.scale.set(1.12, 1, 0.78);
   rig.add(belt);
 
-  // 頭部、頭髮、眼睛與眉毛
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.72, 0.03);
   rig.add(headGroup);
@@ -201,7 +260,6 @@ function createProceduralHumanoid(isFast) {
   rightBrow.rotation.z = 0.08;
   headGroup.add(rightBrow);
 
-  // 左右手臂樞紐
   const leftShoulderPivot = new THREE.Group();
   leftShoulderPivot.position.set(-0.37, 1.4, 0);
   rig.add(leftShoulderPivot);
@@ -230,7 +288,6 @@ function createProceduralHumanoid(isFast) {
   rightHand.position.set(0, -0.56, 0);
   rightShoulderPivot.add(rightHand);
 
-  // 左右腿樞紐
   const leftHipPivot = new THREE.Group();
   leftHipPivot.position.set(-0.15, 0.82, 0);
   rig.add(leftHipPivot);
@@ -347,9 +404,13 @@ function shootPlayer(now) {
   if (now - lastShot < 150) return;
   lastShot = now;
 
+  viewGun.recoilAmount = 0.12;
+  viewGun.flashTimer = 0.045;
+  viewGun.muzzleFlash.visible = true;
+
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
   const mesh = new THREE.Mesh(laserGeo, playerLaserMat);
-  mesh.position.copy(camera.position).addScaledVector(dir, 0.9);
+  mesh.position.copy(camera.position).addScaledVector(dir, 0.95);
   scene.add(mesh);
 
   bullets.push({
@@ -409,7 +470,8 @@ function update(dt, now) {
   if (keys["KeyD"] || keys["ArrowRight"]) move.add(right);
   if (keys["KeyA"] || keys["ArrowLeft"]) move.sub(right);
 
-  if (move.lengthSq() > 0) {
+  const isMoving = move.lengthSq() > 0;
+  if (isMoving) {
     move.normalize().multiplyScalar(10.5 * dt);
     const nextX = camera.position.x + move.x;
     const nextZ = camera.position.z + move.z;
@@ -427,6 +489,28 @@ function update(dt, now) {
     camera.position.y = PLAYER_HEIGHT;
     velY = 0;
     onGround = true;
+  }
+
+  // 槍枝走路晃動與後座力恢復
+  if (isMoving && onGround) {
+    viewGun.bobPhase += dt * 11;
+  } else {
+    viewGun.bobPhase += dt * 2;
+  }
+  const bobAmp = isMoving && onGround ? 0.014 : 0.003;
+  viewGun.root.position.x = 0.32 + Math.cos(viewGun.bobPhase * 0.5) * bobAmp;
+  viewGun.root.position.y = -0.28 + Math.abs(Math.sin(viewGun.bobPhase)) * bobAmp;
+
+  if (viewGun.recoilAmount > 0) {
+    viewGun.recoilAmount = Math.max(0, viewGun.recoilAmount - dt * 0.65);
+  }
+  viewGun.recoil.position.z = viewGun.recoilAmount;
+
+  if (viewGun.flashTimer > 0) {
+    viewGun.flashTimer -= dt;
+    if (viewGun.flashTimer <= 0) {
+      viewGun.muzzleFlash.visible = false;
+    }
   }
 
   if (mouseDown) shootPlayer(now);
