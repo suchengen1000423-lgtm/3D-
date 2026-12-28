@@ -789,7 +789,6 @@ function update(dt, now) {
     const dist = toPlayer.length();
     toPlayer.y = 0;
 
-    // 進入射擊距離或即將開火時，刷新舉槍維持時間，讓射擊期間持續舉著槍不放下
     if (dist < 22 || e.shootCooldown < 0.8) {
       e.raiseHoldTimer = 1.6;
     } else if (e.raiseHoldTimer > 0) {
@@ -799,8 +798,13 @@ function update(dt, now) {
     const keepGunRaised = e.raiseHoldTimer > 0;
     e.shootCooldown -= dt;
 
-    const levelY = e.mesh.position.y + 1.25;
-    const horizontalTarget = new THREE.Vector3(camera.position.x, levelY, camera.position.z);
+    // 水平方向向量（y = 0，與地面平行）
+    const groundParallelDir = toPlayer.clone();
+    if (groundParallelDir.lengthSq() < 1e-6) {
+      groundParallelDir.set(0, 0, -1);
+    } else {
+      groundParallelDir.normalize();
+    }
 
     if (e.mesh.userData && e.mesh.userData.leftLeg) {
       e.mesh.userData.walkPhase += dt * e.speed * 1.8;
@@ -823,27 +827,15 @@ function update(dt, now) {
 
       if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
-        const worldAimPos = new THREE.Vector3();
-        e.mesh.userData.aimGunPivot.getWorldPosition(worldAimPos);
-        worldAimPos.y = levelY;
-
-        const flatWorldDir = horizontalTarget.clone().sub(worldAimPos);
-        flatWorldDir.y = 0;
-        if (flatWorldDir.lengthSq() < 1e-6) {
-          flatWorldDir.set(0, 0, -1);
-        } else {
-          flatWorldDir.normalize();
-        }
-
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-        const localFlatDir = flatWorldDir.clone().applyQuaternion(parentQuatInv).normalize();
+        const localParallelDir = groundParallelDir.clone().applyQuaternion(parentQuatInv).normalize();
 
-        const aimQuat = new THREE.Quaternion().setFromUnitVectors(
+        const parallelQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
-          localFlatDir
+          localParallelDir
         );
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
-        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(aimQuat, e.mesh.userData.aimRaise));
+        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(parallelQuat, e.mesh.userData.aimRaise));
       }
 
       if (e.mesh.userData.rig) {
@@ -852,9 +844,9 @@ function update(dt, now) {
     }
 
     if (dist > 3.5) {
-      toPlayer.normalize().multiplyScalar(e.speed * dt);
-      const nx = e.mesh.position.x + toPlayer.x;
-      const nz = e.mesh.position.z + toPlayer.z;
+      const step = groundParallelDir.clone().multiplyScalar(e.speed * dt);
+      const nx = e.mesh.position.x + step.x;
+      const nz = e.mesh.position.z + step.z;
       if (!collidesWithObstacles(nx, e.mesh.position.z, 0.85)) e.mesh.position.x = nx;
       if (!collidesWithObstacles(e.mesh.position.x, nz, 0.85)) e.mesh.position.z = nz;
     }
@@ -876,25 +868,23 @@ function update(dt, now) {
       } else {
         origin.set(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
       }
-      origin.y = levelY;
 
-      const flatDir = horizontalTarget.clone().sub(origin);
-      flatDir.y = 0;
-      if (flatWorldDirLengthZero(flatDir)) {
-        flatDir.set(0, 0, -1);
+      const shotDir = new THREE.Vector3(
+        camera.position.x - origin.x,
+        0,
+        camera.position.z - origin.z
+      );
+      if (shotDir.lengthSq() < 1e-6) {
+        shotDir.copy(groundParallelDir);
       } else {
-        flatDir.normalize();
+        shotDir.normalize();
       }
-      spawnRayBullet(origin, flatDir, 22, false, 3.0);
+      spawnRayBullet(origin, shotDir, 22, false, 3.0);
     }
   }
 
   updateHud();
   if (hp <= 0) endGame();
-}
-
-function flatWorldDirLengthZero(vec) {
-  return vec.lengthSq() < 1e-6;
 }
 
 let lastTime = performance.now();
