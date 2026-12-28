@@ -781,6 +781,8 @@ function update(dt, now) {
     }
   }
 
+  const worldUp = new THREE.Vector3(0, 1, 0);
+
   for (const e of enemies) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
     e.mesh.updateMatrixWorld(true);
@@ -797,14 +799,6 @@ function update(dt, now) {
 
     const keepGunRaised = e.raiseHoldTimer > 0;
     e.shootCooldown -= dt;
-
-    // 水平方向向量（y = 0，與地面平行）
-    const groundParallelDir = toPlayer.clone();
-    if (groundParallelDir.lengthSq() < 1e-6) {
-      groundParallelDir.set(0, 0, -1);
-    } else {
-      groundParallelDir.normalize();
-    }
 
     if (e.mesh.userData && e.mesh.userData.leftLeg) {
       e.mesh.userData.walkPhase += dt * e.speed * 1.8;
@@ -828,14 +822,15 @@ function update(dt, now) {
       if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-        const localParallelDir = groundParallelDir.clone().applyQuaternion(parentQuatInv).normalize();
+        // 讓槍管局部 -Z 對齊世界空間垂直向上（+Y）
+        const localVerticalDir = worldUp.clone().applyQuaternion(parentQuatInv).normalize();
 
-        const parallelQuat = new THREE.Quaternion().setFromUnitVectors(
+        const verticalQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
-          localParallelDir
+          localVerticalDir
         );
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
-        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(parallelQuat, e.mesh.userData.aimRaise));
+        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(verticalQuat, e.mesh.userData.aimRaise));
       }
 
       if (e.mesh.userData.rig) {
@@ -844,7 +839,7 @@ function update(dt, now) {
     }
 
     if (dist > 3.5) {
-      const step = groundParallelDir.clone().multiplyScalar(e.speed * dt);
+      const step = toPlayer.clone().normalize().multiplyScalar(e.speed * dt);
       const nx = e.mesh.position.x + step.x;
       const nz = e.mesh.position.z + step.z;
       if (!collidesWithObstacles(nx, e.mesh.position.z, 0.85)) e.mesh.position.x = nx;
@@ -869,17 +864,9 @@ function update(dt, now) {
         origin.set(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
       }
 
-      const shotDir = new THREE.Vector3(
-        camera.position.x - origin.x,
-        0,
-        camera.position.z - origin.z
-      );
-      if (shotDir.lengthSq() < 1e-6) {
-        shotDir.copy(groundParallelDir);
-      } else {
-        shotDir.normalize();
-      }
-      spawnRayBullet(origin, shotDir, 22, false, 3.0);
+      const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.15, camera.position.z);
+      const dir = aimTarget.sub(origin).normalize();
+      spawnRayBullet(origin, dir, 22, false, 3.0);
     }
   }
 
