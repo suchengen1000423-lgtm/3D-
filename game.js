@@ -466,8 +466,7 @@ function createProceduralHumanoid(isFast) {
     reticleColor: isFast ? 0xffab40 : 0xff5252,
     includeFlash: false
   });
-  // 左右與上下顛倒，Z 軸保留正值維持槍口向前
-  enemyGun.scale.set(-1.3, -1.3, 1.3);
+  enemyGun.scale.setScalar(1.3);
   enemyGun.position.set(0, 0, -0.22);
   aimGunPivot.add(enemyGun);
 
@@ -782,7 +781,8 @@ function update(dt, now) {
     }
   }
 
-  const worldUp = new THREE.Vector3(0, 1, 0);
+  // 玩家目標瞄準點（略低於攝影機高度，貼近胸口／上半身）
+  const aimTargetPos = new THREE.Vector3(camera.position.x, camera.position.y - 0.15, camera.position.z);
 
   for (const e of enemies) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
@@ -792,6 +792,7 @@ function update(dt, now) {
     const dist = toPlayer.length();
     toPlayer.y = 0;
 
+    // 射擊期間持續刷新舉槍時間，避免每射一發就放下
     if (dist < 22 || e.shootCooldown < 0.8) {
       e.raiseHoldTimer = 1.6;
     } else if (e.raiseHoldTimer > 0) {
@@ -822,15 +823,26 @@ function update(dt, now) {
 
       if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
-        const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-        const localVerticalUpDir = worldUp.clone().applyQuaternion(parentQuatInv).normalize();
+        const worldPivotPos = new THREE.Vector3();
+        e.mesh.userData.aimGunPivot.getWorldPosition(worldPivotPos);
 
-        const verticalUpQuat = new THREE.Quaternion().setFromUnitVectors(
+        const worldAimDir = aimTargetPos.clone().sub(worldPivotPos);
+        if (worldAimDir.lengthSq() < 1e-6) {
+          worldAimDir.set(0, 0, -1);
+        } else {
+          worldAimDir.normalize();
+        }
+
+        const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const localAimDir = worldAimDir.applyQuaternion(parentQuatInv).normalize();
+
+        // 槍口沿局部 -Z，對齊目標向量
+        const aimQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
-          localVerticalUpDir
+          localAimDir
         );
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
-        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(verticalUpQuat, e.mesh.userData.aimRaise));
+        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(aimQuat, e.mesh.userData.aimRaise));
       }
 
       if (e.mesh.userData.rig) {
@@ -864,9 +876,13 @@ function update(dt, now) {
         origin.set(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
       }
 
-      const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.15, camera.position.z);
-      const dir = aimTarget.sub(origin).normalize();
-      spawnRayBullet(origin, dir, 22, false, 3.0);
+      const shotDir = aimTargetPos.clone().sub(origin);
+      if (shotDir.lengthSq() < 1e-6) {
+        shotDir.set(0, 0, -1);
+      } else {
+        shotDir.normalize();
+      }
+      spawnRayBullet(origin, shotDir, 22, false, 3.0);
     }
   }
 
