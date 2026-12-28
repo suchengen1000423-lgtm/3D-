@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星際雷射競技場</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="hud">
+    <div class="stat">生命值：<span id="hp">100</span></div>
+    <div class="stat">波數：<span id="wave">1</span></div>
+    <div class="stat">分數：<span id="score">0</span></div>
+    <div class="stat">武器：<span id="weapon">標準雷射</span></div>
+  </div>
+
+  <div id="game-container">
+    <canvas id="gameCanvas" width="800" height="540"></canvas>
+
+    <div id="startOverlay" class="overlay">
+      <h1>星際雷射競技場</h1>
+      <p>
+        使用 <strong>WASD</strong> 或 <strong>方向鍵</strong> 移動，<strong>滑鼠移動</strong> 瞄準，<strong>左鍵點擊或按住</strong> 發射雷射。
+        利用掩體躲避敵人火力，拾取道具強化武器或回復生命！
+      </p>
+      <button id="startBtn">開始遊戲</button>
+    </div>
+
+    <div id="gameOverOverlay" class="overlay hidden">
+      <h1>戰機受損</h1>
+      <p id="finalStats">最終分數：0｜最高波數：1</p>
+      <button id="restartBtn">重新開始</button>
+    </div>
+  </div>
+
+  <div id="controls-hint">
+    操作：WASD / 方向鍵 移動・滑鼠瞄準與射擊・綠色道具回血・金色道具升級三連雷射
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
