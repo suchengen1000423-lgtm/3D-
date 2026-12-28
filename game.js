@@ -48,13 +48,12 @@ const rimLight = new THREE.DirectionalLight(0xffb74d, 0.45);
 rimLight.position.set(-12, 12, -14);
 scene.add(rimLight);
 
-// 第一人稱手持高細節戰術步槍模型
-function createViewModelGun() {
-  const gunRoot = new THREE.Group();
-  gunRoot.position.set(0.24, -0.22, -0.48);
+// 共用高細節戰術步槍本體（-Z 為槍口前方）
+function createTacticalRifleMesh(options = {}) {
+  const reticleColor = options.reticleColor ?? 0x38bdf8;
+  const includeFlash = options.includeFlash ?? false;
 
-  const recoilGroup = new THREE.Group();
-  gunRoot.add(recoilGroup);
+  const rifleGroup = new THREE.Group();
 
   const gunmetalMat = new THREE.MeshStandardMaterial({
     color: 0x2c343e,
@@ -84,35 +83,35 @@ function createViewModelGun() {
     opacity: 0.25
   });
   const reticleMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8
+    color: reticleColor
   });
 
   // 1. 下機匣與上機匣本體
   const lowerReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.072, 0.24), gunmetalMat);
   lowerReceiver.position.set(0, -0.012, -0.02);
-  recoilGroup.add(lowerReceiver);
+  rifleGroup.add(lowerReceiver);
 
   const magWell = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.036, 0.095), anodizedDarkMat);
   magWell.position.set(0, -0.052, -0.072);
-  recoilGroup.add(magWell);
+  rifleGroup.add(magWell);
 
   const upperReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.084, 0.27), gunmetalMat);
   upperReceiver.position.set(0, 0.045, -0.035);
-  recoilGroup.add(upperReceiver);
+  rifleGroup.add(upperReceiver);
 
   const ejectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.032, 0.075), anodizedDarkMat);
   ejectionPort.position.set(0.038, 0.048, -0.03);
-  recoilGroup.add(ejectionPort);
+  rifleGroup.add(ejectionPort);
 
   const chargingHandle = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.016, 0.055), anodizedDarkMat);
   chargingHandle.position.set(0, 0.088, 0.095);
-  recoilGroup.add(chargingHandle);
+  rifleGroup.add(chargingHandle);
 
   // 2. 機匣頂部戰術滑軌齒紋
   for (let i = 0; i < 8; i++) {
     const railSlot = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.011, 0.016), anodizedDarkMat);
     railSlot.position.set(0, 0.092, 0.08 - i * 0.032);
-    recoilGroup.add(railSlot);
+    rifleGroup.add(railSlot);
   }
 
   // 3. 全像式瞄準鏡
@@ -143,45 +142,45 @@ function createViewModelGun() {
   reticleDot.position.set(0, 0.018, 0.002);
   sightGroup.add(reticleDot);
 
-  recoilGroup.add(sightGroup);
+  rifleGroup.add(sightGroup);
 
   // 4. 護木與散熱孔/側邊戰術模組
   const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.082, 0.29), polymerMat);
   handguard.position.set(0, 0.035, -0.295);
-  recoilGroup.add(handguard);
+  rifleGroup.add(handguard);
 
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 4; col++) {
       const vent = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, 0.024), anodizedDarkMat);
       vent.position.set(0, 0.022 + row * 0.024, -0.21 - col * 0.052);
-      recoilGroup.add(vent);
+      rifleGroup.add(vent);
     }
   }
 
   const peqBox = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.028, 0.085), anodizedDarkMat);
   peqBox.position.set(0.048, 0.042, -0.34);
-  recoilGroup.add(peqBox);
+  rifleGroup.add(peqBox);
 
   const peqLens = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 10), reticleMat);
   peqLens.rotation.x = Math.PI / 2;
   peqLens.position.set(0.048, 0.044, -0.385);
-  recoilGroup.add(peqLens);
+  rifleGroup.add(peqLens);
 
   // 5. 槍管與多槽制退器
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.19, 16), anodizedDarkMat);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.038, -0.5);
-  recoilGroup.add(barrel);
+  rifleGroup.add(barrel);
 
   const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.062, 16), gunmetalMat);
   muzzleBrake.rotation.x = Math.PI / 2;
   muzzleBrake.position.set(0, 0.038, -0.605);
-  recoilGroup.add(muzzleBrake);
+  rifleGroup.add(muzzleBrake);
 
   for (let s = 0; s < 3; s++) {
     const slot = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.007, 0.008), anodizedDarkMat);
     slot.position.set(0, 0.038, -0.59 - s * 0.014);
-    recoilGroup.add(slot);
+    rifleGroup.add(slot);
   }
 
   // 6. 彎曲彈匣與底板
@@ -200,64 +199,84 @@ function createViewModelGun() {
   magPlate.position.set(0, -0.088, 0);
   magGroup.add(magPlate);
 
-  recoilGroup.add(magGroup);
+  rifleGroup.add(magGroup);
 
   // 7. 人體工學握把
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.132, 0.068), gripMat);
   grip.position.set(0, -0.1, 0.065);
   grip.rotation.x = 0.28;
-  recoilGroup.add(grip);
+  rifleGroup.add(grip);
 
   for (let g = 0; g < 4; g++) {
     const groove = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.007, 0.071), anodizedDarkMat);
     groove.position.set(0, -0.068 - g * 0.022, 0.052 + g * 0.006);
     groove.rotation.x = 0.28;
-    recoilGroup.add(groove);
+    rifleGroup.add(groove);
   }
 
   // 8. 伸縮槍托
   const stockTube = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.19, 14), anodizedDarkMat);
   stockTube.rotation.x = Math.PI / 2;
   stockTube.position.set(0, 0.035, 0.175);
-  recoilGroup.add(stockTube);
+  rifleGroup.add(stockTube);
 
   const stockBody = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.135, 0.12), polymerMat);
   stockBody.position.set(0, -0.008, 0.245);
   stockBody.rotation.x = -0.06;
-  recoilGroup.add(stockBody);
+  rifleGroup.add(stockBody);
 
   const buttPad = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.145, 0.022), gripMat);
   buttPad.position.set(0, -0.012, 0.308);
   buttPad.rotation.x = -0.06;
-  recoilGroup.add(buttPad);
+  rifleGroup.add(buttPad);
 
-  // 9. 多片槍口閃光
-  const muzzleFlashGroup = new THREE.Group();
-  muzzleFlashGroup.position.set(0, 0.038, -0.65);
-  muzzleFlashGroup.visible = false;
+  // 9. 槍口閃光（可選）
+  let muzzleFlashGroup = null;
+  if (includeFlash) {
+    muzzleFlashGroup = new THREE.Group();
+    muzzleFlashGroup.position.set(0, 0.038, -0.65);
+    muzzleFlashGroup.visible = false;
 
-  const flashCore = new THREE.Mesh(
-    new THREE.SphereGeometry(0.044, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
-  );
-  muzzleFlashGroup.add(flashCore);
+    const flashCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.044, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
+    );
+    muzzleFlashGroup.add(flashCore);
 
-  const flashSpike1 = new THREE.Mesh(
-    new THREE.ConeGeometry(0.048, 0.17, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffb703 })
-  );
-  flashSpike1.rotation.x = -Math.PI / 2;
-  flashSpike1.position.z = -0.065;
-  muzzleFlashGroup.add(flashSpike1);
+    const flashSpike1 = new THREE.Mesh(
+      new THREE.ConeGeometry(0.048, 0.17, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffb703 })
+    );
+    flashSpike1.rotation.x = -Math.PI / 2;
+    flashSpike1.position.z = -0.065;
+    muzzleFlashGroup.add(flashSpike1);
 
-  const flashSpike2 = new THREE.Mesh(
-    new THREE.ConeGeometry(0.032, 0.12, 6),
-    new THREE.MeshBasicMaterial({ color: 0xfb8500 })
-  );
-  flashSpike2.rotation.z = Math.PI / 2;
-  muzzleFlashGroup.add(flashSpike2);
+    const flashSpike2 = new THREE.Mesh(
+      new THREE.ConeGeometry(0.032, 0.12, 6),
+      new THREE.MeshBasicMaterial({ color: 0xfb8500 })
+    );
+    flashSpike2.rotation.z = Math.PI / 2;
+    muzzleFlashGroup.add(flashSpike2);
 
-  recoilGroup.add(muzzleFlashGroup);
+    rifleGroup.add(muzzleFlashGroup);
+  }
+
+  return { rifleGroup, muzzleFlashGroup };
+}
+
+// 第一人稱手持戰術步槍模型
+function createViewModelGun() {
+  const gunRoot = new THREE.Group();
+  gunRoot.position.set(0.24, -0.22, -0.48);
+
+  const recoilGroup = new THREE.Group();
+  gunRoot.add(recoilGroup);
+
+  const { rifleGroup, muzzleFlashGroup } = createTacticalRifleMesh({
+    reticleColor: 0x38bdf8,
+    includeFlash: true
+  });
+  recoilGroup.add(rifleGroup);
 
   camera.add(gunRoot);
   scene.add(camera);
@@ -348,7 +367,7 @@ function makeLimbGeometry(radius, length, fallbackRadius) {
   );
 }
 
-// 圓潤關節＋五官頭髮＋手持武器人型角色
+// 圓潤關節＋五官頭髮＋與玩家相同的戰術步槍人型角色
 function createProceduralHumanoid(isFast) {
   const group = new THREE.Group();
 
@@ -434,26 +453,15 @@ function createProceduralHumanoid(isFast) {
   rightHand.position.set(0, -0.56, 0);
   rightShoulderPivot.add(rightHand);
 
-  // 對手手持武器
-  const gunGroup = new THREE.Group();
-  const enemyGunMat = new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.36, metalness: 0.78 });
-  const enemyGlowMat = new THREE.MeshStandardMaterial({
-    color: isFast ? 0xffab40 : 0xff5252,
-    emissive: isFast ? 0xff6d00 : 0xd50000,
-    emissiveIntensity: 0.65,
-    roughness: 0.25
+  // 對手手持與玩家相同的戰術步槍（右手舉起時槍口指向 +Z 前方）
+  const { rifleGroup: enemyGun } = createTacticalRifleMesh({
+    reticleColor: isFast ? 0xffab40 : 0xff5252,
+    includeFlash: false
   });
-  const enemyReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.42), enemyGunMat);
-  enemyReceiver.position.set(0, -0.58, 0.14);
-  gunGroup.add(enemyReceiver);
-  const enemyBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 10), enemyGunMat);
-  enemyBarrel.rotation.x = Math.PI / 2;
-  enemyBarrel.position.set(0, -0.56, 0.44);
-  gunGroup.add(enemyBarrel);
-  const enemyCore = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.028, 0.22), enemyGlowMat);
-  enemyCore.position.set(0, -0.56, 0.16);
-  gunGroup.add(enemyCore);
-  rightShoulderPivot.add(gunGroup);
+  enemyGun.scale.setScalar(1.35);
+  enemyGun.position.set(0, -0.56, 0.04);
+  enemyGun.rotation.y = Math.PI;
+  rightShoulderPivot.add(enemyGun);
 
   const leftHipPivot = new THREE.Group();
   leftHipPivot.position.set(-0.15, 0.82, 0);
@@ -483,7 +491,7 @@ function createProceduralHumanoid(isFast) {
     rightLeg: rightHipPivot,
     leftArm: leftShoulderPivot,
     rightArm: rightShoulderPivot,
-    gun: gunGroup,
+    gun: enemyGun,
     walkPhase: Math.random() * Math.PI * 2,
     aimRaise: 0
   };
@@ -512,7 +520,7 @@ let spawnTimer = 0;
 let lastShot = 0;
 let mouseDown = false;
 
-// 射線狀子彈幾何體與材質（沿 +Z 軸延伸，方便以 lookAt 對齊飛行方向）
+// 射線狀子彈
 function createRayBulletMesh(isPlayer) {
   const rayGroup = new THREE.Group();
   const length = isPlayer ? 2.2 : 1.5;
@@ -823,7 +831,7 @@ function update(dt, now) {
 
       if (e.mesh.userData && e.mesh.userData.gun) {
         e.mesh.userData.gun.getWorldPosition(origin);
-        const muzzleOffset = new THREE.Vector3(0, -0.56, 0.56).applyQuaternion(
+        const muzzleOffset = new THREE.Vector3(0, 0.05, 0.85).applyQuaternion(
           e.mesh.userData.gun.getWorldQuaternion(new THREE.Quaternion())
         );
         origin.add(muzzleOffset);
