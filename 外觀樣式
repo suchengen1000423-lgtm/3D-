@@ -1,0 +1,115 @@
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+body {
+  margin: 0;
+  background: #070b14;
+  color: #e6f1ff;
+  font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+#hud {
+  width: 800px;
+  max-width: 96vw;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  margin-bottom: 8px;
+  background: rgba(16, 26, 46, 0.9);
+  border: 1px solid rgba(79, 195, 247, 0.35);
+  border-radius: 10px;
+  font-size: 15px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stat span {
+  color: #4fc3f7;
+  font-weight: 700;
+}
+
+#game-container {
+  position: relative;
+  width: 800px;
+  height: 540px;
+  max-width: 96vw;
+  max-height: 75vh;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid #29b6f6;
+  box-shadow: 0 0 30px rgba(41, 182, 246, 0.25);
+  background: #0b1220;
+}
+
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 11, 20, 0.84);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  gap: 14px;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+h1 {
+  margin: 0;
+  font-size: 32px;
+  color: #4fc3f7;
+  text-shadow: 0 0 14px rgba(79, 195, 247, 0.5);
+}
+
+p {
+  margin: 0;
+  max-width: 520px;
+  line-height: 1.6;
+  color: #b8cde0;
+  font-size: 14px;
+}
+
+button {
+  margin-top: 6px;
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #07101d;
+  background: linear-gradient(135deg, #4fc3f7, #00e5ff);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+button:hover {
+  transform: scale(1.04);
+  filter: brightness(1.08);
+}
+
+#controls-hint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #88a4be;
+  text-align: center;
+}
