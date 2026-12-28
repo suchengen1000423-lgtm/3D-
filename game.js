@@ -828,13 +828,14 @@ function update(dt, now) {
         e.mesh.userData.aimRaise
       );
 
-      // 左手同步向前抬起扶槍，比照雙手持槍姿態
+      // 左手同步向前抬起扶槍，比照第一人稱雙手持槍
       e.mesh.userData.leftArm.rotation.x = THREE.MathUtils.lerp(
         -swing * 0.75,
-        -Math.PI * 0.42,
+        -Math.PI * 0.45,
         e.mesh.userData.aimRaise
       );
-      e.mesh.userData.leftArm.rotation.y = THREE.MathUtils.lerp(0, 0.28, e.mesh.userData.aimRaise);
+      e.mesh.userData.leftArm.rotation.y = THREE.MathUtils.lerp(0, 0.34, e.mesh.userData.aimRaise);
+      e.mesh.userData.leftArm.rotation.z = THREE.MathUtils.lerp(0, -0.18, e.mesh.userData.aimRaise);
 
       if (e.gunRecoil > 0) {
         e.gunRecoil = Math.max(0, e.gunRecoil - dt * 0.55);
@@ -845,7 +846,8 @@ function update(dt, now) {
         const worldPivotPos = new THREE.Vector3();
         e.mesh.userData.aimGunPivot.getWorldPosition(worldPivotPos);
 
-        const worldAimDir = aimTargetPos.clone().sub(worldPivotPos);
+        const playerViewOffsetAim = aimTargetPos.clone().add(new THREE.Vector3(0, 0.14, 0));
+        const worldAimDir = playerViewOffsetAim.sub(worldPivotPos);
         if (worldAimDir.lengthSq() < 1e-6) {
           worldAimDir.set(0, 0, -1);
         } else {
@@ -855,10 +857,15 @@ function update(dt, now) {
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
         const localAimDir = worldAimDir.applyQuaternion(parentQuatInv).normalize();
 
-        const aimQuat = new THREE.Quaternion().setFromUnitVectors(
+        const baseAimQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
           localAimDir
         );
+        const firstPersonStanceOffset = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(0.06, -0.12, -0.04)
+        );
+        const aimQuat = baseAimQuat.multiply(firstPersonStanceOffset);
+
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
         e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(aimQuat, e.mesh.userData.aimRaise));
       }
