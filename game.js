@@ -40,8 +40,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 document.body.appendChild(renderer.domElement);
 
 // 燈光
-scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.1);
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const dirLight = new THREE.DirectionalLight(0x4fc3f7, 1.15);
 dirLight.position.set(15, 30, 10);
 scene.add(dirLight);
 
@@ -92,6 +92,61 @@ for (const c of coverLayout) {
   });
 }
 
+// 選用：嘗試載入外部 enemy.glb（若無則自動用簡易人型）
+let enemyTemplate = null;
+if (typeof THREE.GLTFLoader === "function") {
+  const gltfLoader = new THREE.GLTFLoader();
+  gltfLoader.load(
+    "./enemy.glb",
+    (gltf) => {
+      enemyTemplate = gltf.scene;
+      enemyTemplate.scale.set(1.0, 1.0, 1.0);
+    },
+    undefined,
+    () => {}
+  );
+}
+
+// 程式拼出簡易人型（頭、軀幹、四肢）
+function createProceduralHumanoid(isFast) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: isFast ? 0xff9800 : 0xef5350,
+    roughness: 0.45
+  });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xffccbc,
+    roughness: 0.6
+  });
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.85, 0.4), bodyMat);
+  torso.position.y = 1.15;
+  group.add(torso);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), headMat);
+  head.position.y = 1.82;
+  group.add(head);
+
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.75, 0.22), bodyMat);
+  leftArm.position.set(-0.5, 1.18, 0);
+  group.add(leftArm);
+
+  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.75, 0.22), bodyMat);
+  rightArm.position.set(0.5, 1.18, 0);
+  group.add(rightArm);
+
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.75, 0.28), bodyMat);
+  leftLeg.position.set(-0.2, 0.375, 0);
+  group.add(leftLeg);
+
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.75, 0.28), bodyMat);
+  rightLeg.position.set(0.2, 0.375, 0);
+  group.add(rightLeg);
+
+  group.userData = { leftLeg, rightLeg, walkPhase: Math.random() * Math.PI * 2 };
+  return group;
+}
+
 // 遊戲狀態
 let gameRunning = false;
 let pointerLocked = false;
@@ -118,8 +173,6 @@ const laserGeo = new THREE.SphereGeometry(0.16, 8, 8);
 const playerLaserMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
 const enemyLaserMat = new THREE.MeshBasicMaterial({ color: 0xff5252 });
 
-const enemyGeo = new THREE.OctahedronGeometry(0.85, 1);
-
 function updateHud() {
   hpEl.textContent = Math.max(0, Math.ceil(hp));
   waveEl.textContent = wave;
@@ -144,13 +197,8 @@ function spawnEnemy() {
   else { x = dist; z = (Math.random() - 0.5) * (ARENA_SIZE - 6); }
 
   const isFast = Math.random() < Math.min(0.45, wave * 0.08);
-  const mat = new THREE.MeshStandardMaterial({
-    color: isFast ? 0xff9800 : 0xef5350,
-    emissive: isFast ? 0x7a3800 : 0x5c1111,
-    roughness: 0.35
-  });
-  const mesh = new THREE.Mesh(enemyGeo, mat);
-  mesh.position.set(x, 1.3, z);
+  const mesh = enemyTemplate ? enemyTemplate.clone() : createProceduralHumanoid(isFast);
+  mesh.position.set(x, 0, z);
   scene.add(mesh);
 
   enemies.push({
@@ -229,7 +277,6 @@ function update(dt, now) {
 
   if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
 
-  // 玩家移動
   const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   const move = new THREE.Vector3();
@@ -247,7 +294,6 @@ function update(dt, now) {
     if (!collidesWithObstacles(camera.position.x, nextZ)) camera.position.z = nextZ;
   }
 
-  // 跳躍與重力
   if (keys["Space"] && onGround) {
     velY = 7.5;
     onGround = false;
@@ -262,7 +308,6 @@ function update(dt, now) {
 
   if (mouseDown) shootPlayer(now);
 
-  // 出怪與波數
   if (enemiesToSpawn > 0) {
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
@@ -274,7 +319,6 @@ function update(dt, now) {
     startWave(wave + 1);
   }
 
-  // 更新子彈
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.mesh.position.addScaledVector(b.vel, dt);
@@ -285,7 +329,8 @@ function update(dt, now) {
     if (!remove && b.fromPlayer) {
       for (let j = enemies.length - 1; j >= 0; j--) {
         const e = enemies[j];
-        if (b.mesh.position.distanceTo(e.mesh.position) < 1.15) {
+        const hitCenter = new THREE.Vector3(e.mesh.position.x, e.mesh.position.y + 1.15, e.mesh.position.z);
+        if (b.mesh.position.distanceTo(hitCenter) < 1.25) {
           e.hp -= 20;
           remove = true;
           playSound(240, "triangle", 0.06, 0.04);
@@ -315,9 +360,16 @@ function update(dt, now) {
     }
   }
 
-  // 更新敵人
   for (const e of enemies) {
-    e.mesh.rotation.y += dt * 2.5;
+    e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
+
+    if (e.mesh.userData && e.mesh.userData.leftLeg) {
+      e.mesh.userData.walkPhase += dt * e.speed * 1.6;
+      const swing = Math.sin(e.mesh.userData.walkPhase) * 0.55;
+      e.mesh.userData.leftLeg.rotation.x = swing;
+      e.mesh.userData.rightLeg.rotation.x = -swing;
+    }
+
     const toPlayer = new THREE.Vector3().subVectors(camera.position, e.mesh.position);
     const dist = toPlayer.length();
     toPlayer.y = 0;
@@ -339,9 +391,11 @@ function update(dt, now) {
     e.shootCooldown -= dt;
     if (e.shootCooldown <= 0) {
       e.shootCooldown = Math.max(1.0, 2.3 - wave * 0.08) + Math.random() * 0.6;
-      const dir = new THREE.Vector3().subVectors(camera.position, e.mesh.position).normalize();
+      const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.2, camera.position.z);
+      const origin = new THREE.Vector3(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
+      const dir = aimTarget.sub(origin).normalize();
       const mesh = new THREE.Mesh(laserGeo, enemyLaserMat);
-      mesh.position.copy(e.mesh.position).addScaledVector(dir, 1.0);
+      mesh.position.copy(origin).addScaledVector(dir, 0.8);
       scene.add(mesh);
       bullets.push({
         mesh,
@@ -365,7 +419,6 @@ function animate(now) {
   renderer.render(scene, camera);
 }
 
-// 事件監聽
 window.addEventListener("keydown", (e) => { keys[e.code] = true; });
 window.addEventListener("keyup", (e) => { keys[e.code] = false; });
 
