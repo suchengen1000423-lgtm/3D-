@@ -373,7 +373,7 @@ function makeLimbGeometry(radius, length, fallbackRadius) {
   );
 }
 
-// 圓潤關節＋五官頭髮＋寫實雙手持槍姿態的戰術步槍人型角色
+// 圓潤關節＋五官頭髮＋肩托前伸雙手持槍姿態的戰術步槍人型角色
 function createProceduralHumanoid(isFast) {
   const group = new THREE.Group();
 
@@ -460,7 +460,7 @@ function createProceduralHumanoid(isFast) {
   rightShoulderPivot.add(rightHand);
 
   const aimGunPivot = new THREE.Group();
-  aimGunPivot.position.set(0, -0.45, 0.05);
+  aimGunPivot.position.set(-0.04, -0.34, 0.14);
   rightShoulderPivot.add(aimGunPivot);
 
   const { rifleGroup: enemyGun, muzzlePoint } = createTacticalRifleMesh({
@@ -468,7 +468,7 @@ function createProceduralHumanoid(isFast) {
     includeFlash: false
   });
   enemyGun.scale.setScalar(1.3);
-  enemyGun.position.set(0, 0, -0.22);
+  enemyGun.position.set(0, 0, -0.24);
   aimGunPivot.add(enemyGun);
 
   const leftHipPivot = new THREE.Group();
@@ -815,28 +815,29 @@ function update(dt, now) {
       const phase = e.mesh.userData.walkPhase;
       const swing = Math.sin(phase) * 0.6;
 
-      e.mesh.userData.leftLeg.rotation.x = swing;
-      e.mesh.userData.rightLeg.rotation.x = -swing;
+      // 步幅與微蹲重心，貼近參考圖站姿
+      e.mesh.userData.leftLeg.rotation.x = THREE.MathUtils.lerp(swing, swing * 0.65 + 0.18, e.mesh.userData.aimRaise);
+      e.mesh.userData.rightLeg.rotation.x = THREE.MathUtils.lerp(-swing, -swing * 0.65 - 0.24, e.mesh.userData.aimRaise);
 
       const targetRaise = keepGunRaised ? 1 : 0;
       e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 14);
 
-      // 寫實雙手持槍：右手握把前伸微彎，左手向前抬起內收扶住護木
-      const raisedRightArmX = -Math.PI * 0.46;
+      // 右手握把前伸並略微內收、手肘微彎；左手往前伸出內收扶護木
       e.mesh.userData.rightArm.rotation.x = THREE.MathUtils.lerp(
         swing * 0.75,
-        raisedRightArmX,
+        -Math.PI * 0.44,
         e.mesh.userData.aimRaise
       );
-      e.mesh.userData.rightArm.rotation.z = THREE.MathUtils.lerp(0, -0.1, e.mesh.userData.aimRaise);
+      e.mesh.userData.rightArm.rotation.y = THREE.MathUtils.lerp(0, -0.16, e.mesh.userData.aimRaise);
+      e.mesh.userData.rightArm.rotation.z = THREE.MathUtils.lerp(0, -0.14, e.mesh.userData.aimRaise);
 
       e.mesh.userData.leftArm.rotation.x = THREE.MathUtils.lerp(
         -swing * 0.75,
-        -Math.PI * 0.47,
+        -Math.PI * 0.5,
         e.mesh.userData.aimRaise
       );
-      e.mesh.userData.leftArm.rotation.y = THREE.MathUtils.lerp(0, 0.42, e.mesh.userData.aimRaise);
-      e.mesh.userData.leftArm.rotation.z = THREE.MathUtils.lerp(0, -0.24, e.mesh.userData.aimRaise);
+      e.mesh.userData.leftArm.rotation.y = THREE.MathUtils.lerp(0, 0.52, e.mesh.userData.aimRaise);
+      e.mesh.userData.leftArm.rotation.z = THREE.MathUtils.lerp(0, -0.28, e.mesh.userData.aimRaise);
 
       if (e.gunRecoil > 0) {
         e.gunRecoil = Math.max(0, e.gunRecoil - dt * 0.55);
@@ -847,8 +848,8 @@ function update(dt, now) {
         const worldPivotPos = new THREE.Vector3();
         e.mesh.userData.aimGunPivot.getWorldPosition(worldPivotPos);
 
-        const realisticAimPos = aimTargetPos.clone().add(new THREE.Vector3(0, 0.16, 0));
-        const worldAimDir = realisticAimPos.sub(worldPivotPos);
+        const shoulderSightAimPos = aimTargetPos.clone().add(new THREE.Vector3(0, 0.22, 0));
+        const worldAimDir = shoulderSightAimPos.sub(worldPivotPos);
         if (worldAimDir.lengthSq() < 1e-6) {
           worldAimDir.set(0, 0, -1);
         } else {
@@ -862,22 +863,24 @@ function update(dt, now) {
           new THREE.Vector3(0, 0, -1),
           localAimDir
         );
-        const realisticStanceOffset = new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(0.05, -0.14, -0.05)
+        const stanceOffset = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(0.04, -0.16, -0.05)
         );
-        const aimQuat = baseAimQuat.multiply(realisticStanceOffset);
+        const aimQuat = baseAimQuat.multiply(stanceOffset);
 
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
         e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(aimQuat, e.mesh.userData.aimRaise));
       }
 
       if (e.mesh.userData.gun) {
-        e.mesh.userData.gun.position.z = -0.22 + (e.gunRecoil || 0);
+        e.mesh.userData.gun.position.z = -0.24 + (e.gunRecoil || 0);
         e.mesh.userData.gun.rotation.x = (e.gunRecoil || 0) * 0.45;
       }
 
       if (e.mesh.userData.rig) {
-        e.mesh.userData.rig.position.y = Math.abs(Math.cos(phase)) * 0.07;
+        const crouchDrop = THREE.MathUtils.lerp(0, -0.08, e.mesh.userData.aimRaise);
+        e.mesh.userData.rig.position.y = crouchDrop + Math.abs(Math.cos(phase)) * 0.06;
+        e.mesh.userData.rig.rotation.x = THREE.MathUtils.lerp(0, 0.08, e.mesh.userData.aimRaise);
       }
     }
 
