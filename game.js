@@ -447,7 +447,6 @@ function createProceduralHumanoid(isFast) {
   leftHand.position.set(0, -0.56, 0);
   leftShoulderPivot.add(leftHand);
 
-  // 右肩樞紐與獨立瞄準槍組（槍口沿局部 -Z 方向）
   const rightShoulderPivot = new THREE.Group();
   rightShoulderPivot.position.set(0.37, 1.4, 0);
   rig.add(rightShoulderPivot);
@@ -792,7 +791,9 @@ function update(dt, now) {
       e.aimTimer = Math.max(0, e.aimTimer - dt);
     }
 
-    const aimTarget = new THREE.Vector3(camera.position.x, camera.position.y - 0.15, camera.position.z);
+    // 舉槍高度與水平瞄準點（保持與地面平行）
+    const levelY = e.mesh.position.y + 1.25;
+    const horizontalTarget = new THREE.Vector3(camera.position.x, levelY, camera.position.z);
 
     if (e.mesh.userData && e.mesh.userData.leftLeg) {
       e.mesh.userData.walkPhase += dt * e.speed * 1.8;
@@ -806,7 +807,6 @@ function update(dt, now) {
       const targetRaise = isRaisingGun ? 1 : 0;
       e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 14);
 
-      // 舉槍時右臂抬至前方水平（-Math.PI / 2），並讓 aimGunPivot 精準對準玩家
       const raisedArmAngle = -Math.PI * 0.5;
       e.mesh.userData.rightArm.rotation.x = THREE.MathUtils.lerp(
         swing * 0.75,
@@ -818,20 +818,27 @@ function update(dt, now) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
         const worldAimPos = new THREE.Vector3();
         e.mesh.userData.aimGunPivot.getWorldPosition(worldAimPos);
+        worldAimPos.y = levelY;
 
-        // 計算世界空間下從槍組到目標的方向，轉成 rightArm 局部空間後以 -Z 指向目標
-        const worldDir = aimTarget.clone().sub(worldAimPos).normalize();
+        // 水平方向向量（y 歸零確保與地面平行）
+        const flatWorldDir = horizontalTarget.clone().sub(worldAimPos);
+        flatWorldDir.y = 0;
+        if (flatWorldDir.lengthSq() < 1e-6) {
+          flatWorldDir.set(0, 0, -1);
+        } else {
+          flatWorldDir.normalize();
+        }
+
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-        const localDir = worldDir.clone().applyQuaternion(parentQuatInv).normalize();
+        const localFlatDir = flatWorldDir.clone().applyQuaternion(parentQuatInv).normalize();
 
-        // Three.js 的 lookAt 讓物件的 +Z 朝向目標，所以先取 -localDir 當作 +Z 目標
-        const lookQuat = new THREE.Quaternion().setFromUnitVectors(
-          new THREE.Vector3(0, 0, 1),
-          localDir.clone().negate().normalize()
+        // 槍口沿局部 -Z，因此讓局部 -Z 對齊 localFlatDir
+        const aimQuat = new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, 0, -1),
+          localFlatDir
         );
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
-        const blendedQuat = idleGunQuat.slerp(lookQuat, e.mesh.userData.aimRaise);
-        e.mesh.userData.aimGunPivot.quaternion.copy(blendedQuat);
+        e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(aimQuat, e.mesh.userData.aimRaise));
       }
 
       if (e.mesh.userData.rig) {
@@ -868,9 +875,16 @@ function update(dt, now) {
       } else {
         origin.set(e.mesh.position.x, e.mesh.position.y + 1.3, e.mesh.position.z);
       }
+      origin.y = levelY;
 
-      const dir = aimTarget.sub(origin).normalize();
-      spawnRayBullet(origin, dir, 22, false, 3.0);
+      const flatDir = horizontalTarget.clone().sub(origin);
+      flatDir.y = 0;
+      if (flatDir.lengthSq() < 1e-6) {
+        flatDir.set(0, 0, -1);
+      } else {
+        flatDir.normalize();
+      }
+      spawnRayBullet(origin, flatDir, 22, false, 3.0);
     }
   }
 
