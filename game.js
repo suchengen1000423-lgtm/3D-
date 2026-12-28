@@ -277,7 +277,7 @@ function createViewModelGun() {
   const recoilGroup = new THREE.Group();
   gunRoot.add(recoilGroup);
 
-  const { rifleGroup, muzzleFlashGroup } = createTacticalRifleMesh({
+  const { rifleGroup, muzzleFlashGroup, muzzlePoint } = createTacticalRifleMesh({
     reticleColor: 0x38bdf8,
     includeFlash: true
   });
@@ -290,6 +290,7 @@ function createViewModelGun() {
     root: gunRoot,
     recoil: recoilGroup,
     muzzleFlash: muzzleFlashGroup,
+    muzzlePoint,
     recoilAmount: 0,
     flashTimer: 0,
     bobPhase: 0
@@ -372,7 +373,7 @@ function makeLimbGeometry(radius, length, fallbackRadius) {
   );
 }
 
-// 圓潤關節＋五官頭髮＋與玩家相同的戰術步槍人型角色
+// 圓潤關節＋五官頭髮＋比照第一人稱持槍姿態的戰術步槍人型角色
 function createProceduralHumanoid(isFast) {
   const group = new THREE.Group();
 
@@ -606,6 +607,7 @@ function spawnEnemy() {
     speed: isFast ? 6.2 + wave * 0.3 : 3.8 + wave * 0.25,
     shootCooldown: 1.4 + Math.random() * 1.2,
     raiseHoldTimer: 0,
+    gunRecoil: 0,
     isFast
   });
 }
@@ -629,8 +631,16 @@ function shootPlayer(now) {
   viewGun.muzzleFlash.visible = true;
   viewGun.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
 
+  camera.updateMatrixWorld(true);
+
+  const origin = new THREE.Vector3();
+  if (viewGun.muzzlePoint) {
+    viewGun.muzzlePoint.getWorldPosition(origin);
+  } else {
+    origin.copy(camera.position);
+  }
+
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
-  const origin = camera.position.clone().addScaledVector(dir, 1.2);
   spawnRayBullet(origin, dir, 65, true, 2.0);
   playSound(560, "sawtooth", 0.06, 0.04);
 }
@@ -781,7 +791,6 @@ function update(dt, now) {
     }
   }
 
-  // 玩家目標瞄準點（略低於攝影機高度，貼近胸口／上半身）
   const aimTargetPos = new THREE.Vector3(camera.position.x, camera.position.y - 0.15, camera.position.z);
 
   for (const e of enemies) {
@@ -792,7 +801,6 @@ function update(dt, now) {
     const dist = toPlayer.length();
     toPlayer.y = 0;
 
-    // 射擊期間持續刷新舉槍時間，避免每射一發就放下
     if (dist < 22 || e.shootCooldown < 0.8) {
       e.raiseHoldTimer = 1.6;
     } else if (e.raiseHoldTimer > 0) {
@@ -809,17 +817,28 @@ function update(dt, now) {
 
       e.mesh.userData.leftLeg.rotation.x = swing;
       e.mesh.userData.rightLeg.rotation.x = -swing;
-      e.mesh.userData.leftArm.rotation.x = -swing * 0.75;
 
       const targetRaise = keepGunRaised ? 1 : 0;
       e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 14);
 
-      const raisedArmAngle = -Math.PI * 0.5;
+      const raisedArmAngle = -Math.PI * 0.48;
       e.mesh.userData.rightArm.rotation.x = THREE.MathUtils.lerp(
         swing * 0.75,
         raisedArmAngle,
         e.mesh.userData.aimRaise
       );
+
+      // 左手同步向前抬起扶槍，比照雙手持槍姿態
+      e.mesh.userData.leftArm.rotation.x = THREE.MathUtils.lerp(
+        -swing * 0.75,
+        -Math.PI * 0.42,
+        e.mesh.userData.aimRaise
+      );
+      e.mesh.userData.leftArm.rotation.y = THREE.MathUtils.lerp(0, 0.28, e.mesh.userData.aimRaise);
+
+      if (e.gunRecoil > 0) {
+        e.gunRecoil = Math.max(0, e.gunRecoil - dt * 0.55);
+      }
 
       if (e.mesh.userData.aimGunPivot && e.mesh.userData.rightArm.parent) {
         e.mesh.userData.rightArm.parent.updateMatrixWorld(true);
@@ -836,13 +855,17 @@ function update(dt, now) {
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
         const localAimDir = worldAimDir.applyQuaternion(parentQuatInv).normalize();
 
-        // 槍口沿局部 -Z，對齊目標向量
         const aimQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
           localAimDir
         );
         const idleGunQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.45, 0, 0));
         e.mesh.userData.aimGunPivot.quaternion.copy(idleGunQuat.slerp(aimQuat, e.mesh.userData.aimRaise));
+      }
+
+      if (e.mesh.userData.gun) {
+        e.mesh.userData.gun.position.z = -0.22 + (e.gunRecoil || 0);
+        e.mesh.userData.gun.rotation.x = (e.gunRecoil || 0) * 0.45;
       }
 
       if (e.mesh.userData.rig) {
@@ -867,6 +890,7 @@ function update(dt, now) {
     if (e.shootCooldown <= 0) {
       e.shootCooldown = Math.max(1.0, 2.3 - wave * 0.08) + Math.random() * 0.6;
       e.raiseHoldTimer = 1.6;
+      e.gunRecoil = 0.085;
 
       e.mesh.updateMatrixWorld(true);
       const origin = new THREE.Vector3();
