@@ -605,7 +605,7 @@ function spawnEnemy() {
     hp: isFast ? 25 + wave * 5 : 40 + wave * 10,
     speed: isFast ? 6.2 + wave * 0.3 : 3.8 + wave * 0.25,
     shootCooldown: 1.4 + Math.random() * 1.2,
-    aimTimer: 0,
+    raiseHoldTimer: 0,
     isFast
   });
 }
@@ -785,13 +785,20 @@ function update(dt, now) {
     e.mesh.lookAt(camera.position.x, e.mesh.position.y, camera.position.z);
     e.mesh.updateMatrixWorld(true);
 
-    e.shootCooldown -= dt;
-    const isRaisingGun = e.shootCooldown <= 0.45 || e.aimTimer > 0;
-    if (e.aimTimer > 0) {
-      e.aimTimer = Math.max(0, e.aimTimer - dt);
+    const toPlayer = new THREE.Vector3().subVectors(camera.position, e.mesh.position);
+    const dist = toPlayer.length();
+    toPlayer.y = 0;
+
+    // 進入射擊距離或即將開火時，刷新舉槍維持時間，讓射擊期間持續舉著槍不放下
+    if (dist < 22 || e.shootCooldown < 0.8) {
+      e.raiseHoldTimer = 1.6;
+    } else if (e.raiseHoldTimer > 0) {
+      e.raiseHoldTimer = Math.max(0, e.raiseHoldTimer - dt);
     }
 
-    // 舉槍高度與水平瞄準點（保持與地面平行）
+    const keepGunRaised = e.raiseHoldTimer > 0;
+    e.shootCooldown -= dt;
+
     const levelY = e.mesh.position.y + 1.25;
     const horizontalTarget = new THREE.Vector3(camera.position.x, levelY, camera.position.z);
 
@@ -804,7 +811,7 @@ function update(dt, now) {
       e.mesh.userData.rightLeg.rotation.x = -swing;
       e.mesh.userData.leftArm.rotation.x = -swing * 0.75;
 
-      const targetRaise = isRaisingGun ? 1 : 0;
+      const targetRaise = keepGunRaised ? 1 : 0;
       e.mesh.userData.aimRaise += (targetRaise - e.mesh.userData.aimRaise) * Math.min(1, dt * 14);
 
       const raisedArmAngle = -Math.PI * 0.5;
@@ -820,7 +827,6 @@ function update(dt, now) {
         e.mesh.userData.aimGunPivot.getWorldPosition(worldAimPos);
         worldAimPos.y = levelY;
 
-        // 水平方向向量（y 歸零確保與地面平行）
         const flatWorldDir = horizontalTarget.clone().sub(worldAimPos);
         flatWorldDir.y = 0;
         if (flatWorldDir.lengthSq() < 1e-6) {
@@ -832,7 +838,6 @@ function update(dt, now) {
         const parentQuatInv = e.mesh.userData.rightArm.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
         const localFlatDir = flatWorldDir.clone().applyQuaternion(parentQuatInv).normalize();
 
-        // 槍口沿局部 -Z，因此讓局部 -Z 對齊 localFlatDir
         const aimQuat = new THREE.Quaternion().setFromUnitVectors(
           new THREE.Vector3(0, 0, -1),
           localFlatDir
@@ -845,10 +850,6 @@ function update(dt, now) {
         e.mesh.userData.rig.position.y = Math.abs(Math.cos(phase)) * 0.07;
       }
     }
-
-    const toPlayer = new THREE.Vector3().subVectors(camera.position, e.mesh.position);
-    const dist = toPlayer.length();
-    toPlayer.y = 0;
 
     if (dist > 3.5) {
       toPlayer.normalize().multiplyScalar(e.speed * dt);
@@ -866,7 +867,7 @@ function update(dt, now) {
 
     if (e.shootCooldown <= 0) {
       e.shootCooldown = Math.max(1.0, 2.3 - wave * 0.08) + Math.random() * 0.6;
-      e.aimTimer = 0.25;
+      e.raiseHoldTimer = 1.6;
 
       e.mesh.updateMatrixWorld(true);
       const origin = new THREE.Vector3();
@@ -879,7 +880,7 @@ function update(dt, now) {
 
       const flatDir = horizontalTarget.clone().sub(origin);
       flatDir.y = 0;
-      if (flatDir.lengthSq() < 1e-6) {
+      if (flatWorldDirLengthZero(flatDir)) {
         flatDir.set(0, 0, -1);
       } else {
         flatDir.normalize();
@@ -890,6 +891,10 @@ function update(dt, now) {
 
   updateHud();
   if (hp <= 0) endGame();
+}
+
+function flatWorldDirLengthZero(vec) {
+  return vec.lengthSq() < 1e-6;
 }
 
 let lastTime = performance.now();
